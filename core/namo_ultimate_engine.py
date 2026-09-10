@@ -19,7 +19,7 @@ class ForbiddenDialogueLibrary:
 
     def __init__(
         self,
-        core_file: str | Path = "NaMo_Forbidden_Core_v2.0.json",
+        core_file: str | Path = "NaMo_Advanced_Archive_Core_v2.0.json",
         learning_dir: str | Path = "learning_set",
     ):  # noqa: E501
         self.core_file = Path(core_file)
