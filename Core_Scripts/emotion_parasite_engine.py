@@ -16,7 +16,7 @@ class EmotionParasiteEngine:
         """Helper to match input against slow-burn lorebook entries."""
         try:
             lb_path = Path(
-                ".agents/skills/slow-burn-thai-erotic/references/lorebook-positions.json"
+                ".agents/skills/slow-burn-thai-romance/references/lorebook-positions.json"
             )
             if not lb_path.exists():
                 return None

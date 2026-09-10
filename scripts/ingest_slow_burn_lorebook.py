@@ -17,7 +17,7 @@ def build_vector_meta_from_lorebook():
     )
     if not lorebook_path.exists():
         lorebook_path = Path(
-            ".agents/skills/slow-burn-thai-erotic/references/lorebook-positions.json"
+            ".agents/skills/slow-burn-thai-romance/references/lorebook-positions.json"
         )
 
     with open(lorebook_path, encoding="utf-8") as f:

@@ -1,5 +1,5 @@
 ---
-name: slow-burn-thai-erotic
+name: slow-burn-thai-romance
 description: Use this skill for Thai-language slow-burn erotic roleplay emphasizing literary realism, psychological tension, micro-focus on breath and hesitation, and detailed position/kink descriptions. Trigger on requests involving slow burn, Thai erotic RP, positions like doggy or cowgirl, dirty talk, aftercare, or when user provides/references SlowBurn lorebook or system prompt for intimate scenes. Also activate for NaMo Forbidden Archive style emotional authenticity and relationship progression in erotic contexts.
 ---
 
