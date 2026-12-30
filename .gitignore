@@ -223,3 +223,6 @@ memory_history.json
 memory_protocol.json
 .env.*
 !.env.example
+
+# Termux lite runtime files
+.termux-run/

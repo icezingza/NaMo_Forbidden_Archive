@@ -1,0 +1,8 @@
+# Termux lite profile: the chat CLI and local HTTP server (termux_app.py) use only
+# the Python standard library. Nothing here is required to run them.
+#
+# Optional: Thai word segmentation for word-boundary matching and the safe word.
+# Without it, a conservative boundary fallback is used.
+# On Termux install tzdata first:  pip install tzdata
+# pythainlp
+# tzdata
