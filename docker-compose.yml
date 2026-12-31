@@ -25,6 +25,9 @@ services:
     environment:
       PORT: "8000"
       HOST: "0.0.0.0"
+      NAMO_API_KEYS: "${NAMO_API_KEYS:-}"
+      NAMO_API_KEY: "${NAMO_API_KEY:-}"
+      MEMORY_API_KEY: "${MEMORY_API_KEY:-}"
       MEMORY_API_URL: "http://memory:8091/store"
       EMOTION_API_URL: "http://emotion:8092/analyze"
       QDRANT_URL: "http://qdrant:6333"
@@ -70,6 +73,9 @@ services:
       - .env
     environment:
       PORT: "8091"
+      HOST: "0.0.0.0"
+      MEMORY_API_KEY: "${MEMORY_API_KEY:-}"
+      NAMO_API_KEYS: "${NAMO_API_KEYS:-}"
       QDRANT_URL: "http://qdrant:6333"
       NEO4J_URI: "bolt://neo4j:7687"
       PYTHONUNBUFFERED: "1"
