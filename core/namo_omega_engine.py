@@ -508,10 +508,61 @@ class NaMoOmegaEngine(BasePersonaEngine):
         ledger_status = state.get("ledger_status") if state else None
         return dict(ledger_status) if ledger_status else None
 
+    def _local_stream_provider(self):
+        """Return the local llama provider when it supports token streaming."""
+        router = getattr(self, "model_router", None)
+        if router is None:
+            return None
+        if (
+            str(getattr(self, "llm_provider_name", "")).strip().lower()
+            not in LOCAL_LLAMA_PROVIDER_NAMES
+        ):
+            return None
+        providers = getattr(router, "_providers", None) or getattr(router, "providers", None)
+        provider = None
+        if isinstance(providers, dict):
+            provider = providers.get(self.llm_provider_name)
+            if provider is None and providers:
+                provider = next(iter(providers.values()))
+        if provider is not None and hasattr(provider, "stream_chat"):
+            return provider
+        return None
+
+    async def _stream_local_provider(self, provider, messages):
+        """Bridge the synchronous local llama SSE iterator into async chunks."""
+        queue: asyncio.Queue = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+        done = object()
+
+        def produce():
+            try:
+                for piece in provider.stream_chat(
+                    messages,
+                    model=self.llm_model,
+                    temperature=self.llm_temperature,
+                    max_tokens=self.llm_max_tokens,
+                ):
+                    loop.call_soon_threadsafe(queue.put_nowait, piece)
+            except Exception as exc:  # surfaced to the consumer
+                loop.call_soon_threadsafe(queue.put_nowait, exc)
+            finally:
+                loop.call_soon_threadsafe(queue.put_nowait, done)
+
+        import threading
+
+        threading.Thread(target=produce, daemon=True).start()
+        while True:
+            item = await queue.get()
+            if item is done:
+                break
+            if isinstance(item, Exception):
+                raise item
+            yield item
+
     async def stream_input(self, user_input: str, session_id: str | None = None):
         """Async streaming implementation"""
         state = self._get_session_state(session_id)
-        if not self.llm_client:
+        if not self.llm_client and not self._local_stream_provider():
             result = await self.process_input(user_input, session_id=session_id)
             yield result["text"]
             return
@@ -627,21 +678,38 @@ class NaMoOmegaEngine(BasePersonaEngine):
         )
 
         full_text = ""
+        local_provider = None if self.llm_client else self._local_stream_provider()
         try:
-            stream = await self.llm_client.chat.completions.create(
-                model=self.llm_model,
-                messages=messages,
-                temperature=self.llm_temperature,
-                max_tokens=self.llm_max_tokens,
-                presence_penalty=getattr(settings, "namo_llm_presence_penalty", 0.6),
-                frequency_penalty=getattr(settings, "namo_llm_frequency_penalty", 0.5),
-                stream=True,
-            )
-            async for chunk in stream:
-                delta = chunk.choices[0].delta.content or ""
-                if delta:
+            if local_provider is not None:
+                async for delta in self._stream_local_provider(local_provider, messages):
                     full_text += delta
                     yield delta
+                stream = None
+            else:
+                stream = await self.llm_client.chat.completions.create(
+                    model=self.llm_model,
+                    messages=messages,
+                    temperature=self.llm_temperature,
+                    max_tokens=self.llm_max_tokens,
+                    presence_penalty=getattr(settings, "namo_llm_presence_penalty", 0.6),
+                    frequency_penalty=getattr(settings, "namo_llm_frequency_penalty", 0.5),
+                    stream=True,
+                )
+            if stream is not None:
+                from core.stream_filter import ThinkTagFilter
+
+                flt = ThinkTagFilter()
+                async for chunk in stream:
+                    delta = chunk.choices[0].delta.content or ""
+                    if delta:
+                        piece = flt.feed(delta)
+                        if piece:
+                            full_text += piece
+                            yield piece
+                piece = flt.flush()
+                if piece:
+                    full_text += piece
+                    yield piece
         except Exception as exc:
             print(f"[OMEGA ENGINE]: LLM stream failed: {exc}")
             full_text = state["personas"].generate_dialogue(user_input, state["sin_system"].rank)

@@ -348,6 +348,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400, {"error": "ข้อมูลไม่ถูกต้อง"})
             return
         path = urllib.parse.urlparse(self.path).path
+        if path == "/api/chat/stream":
+            self._stream_chat(str(payload.get("text") or ""))
+            return
         try:
             with APP.lock:
                 if path == "/api/chat":
@@ -379,6 +382,60 @@ class Handler(BaseHTTPRequestHandler):
             self._json(500, {"error": str(e)})
             return
         self._send(404, "ไม่พบหน้านี้")
+
+    def _sse(self, event, obj):
+        data = json.dumps(obj, ensure_ascii=False)
+        self.wfile.write(f"event: {event}\ndata: {data}\n\n".encode())
+        self.wfile.flush()
+
+    def _stream_chat(self, text):
+        """Stream the reply as it is generated (SSE), then send the final state.
+
+        Auth, Host and Origin checks are done by do_POST before this runs.
+        A standalone safe word returns the fixed care text and never calls the model.
+        """
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from core.stream_filter import ThinkTagFilter
+
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        flt = ThinkTagFilter()
+
+        def sink(delta):
+            piece = flt.feed(delta)
+            if piece:
+                try:
+                    self._sse("delta", {"text": piece})
+                except OSError:
+                    pass
+
+        try:
+            with APP.lock:
+                sess = APP.sess
+                care = chat.is_safe_word(text.strip()) or (
+                    sess.aftercare_mode and not chat.clear_resume(text.strip())
+                )
+                sess._delta_sink = None if care else sink
+                try:
+                    result = APP.turn(text)
+                finally:
+                    sess._delta_sink = None
+            tail = flt.flush()
+            if tail and not care:
+                self._sse("delta", {"text": tail})
+            result["streamed"] = not care
+            self._sse("done", result)
+        except (ValueError, SystemExit) as e:
+            self._sse("error", {"error": str(e), "status": 400})
+        except Exception as e:
+            self._sse("error", {"error": str(e), "status": 500})
+        self.close_connection = True
 
 
 class Server(ThreadingHTTPServer):

@@ -175,6 +175,96 @@ class LocalLlamaProvider(BaseProvider):
             raise LocalLlamaResponseError("response content must be a string.")
         return strip_think(content)
 
+    def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        model: str | None = None,
+        **options: Any,
+    ):
+        """Yield reply deltas from llama-server using ``stream: true`` (SSE).
+
+        Deltas pass through the shared think-tag filter. If the server does not
+        stream (for example it answers with a plain JSON body), the full reply is
+        yielded once, so callers can always iterate.
+        """
+        from core.stream_filter import ThinkTagFilter
+
+        payload: dict[str, Any] = {
+            "model": model or self.model,
+            "messages": messages,
+            "stream": True,
+        }
+        for key, value in options.items():
+            if key in _ALLOWED_OPTIONS and value is not None:
+                payload[key] = value
+        if self.disable_thinking:
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=data,
+            headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            method="POST",
+        )
+        try:
+            resp = self._opener.open(req, timeout=self.timeout)
+        except urllib.error.HTTPError as exc:
+            raise LocalLlamaHTTPError(exc.code) from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise LocalLlamaTransportError("local llama.cpp server is unreachable.") from exc
+
+        flt = ThinkTagFilter()
+        with resp:
+            content_type = ""
+            headers = getattr(resp, "headers", None)
+            if headers is not None:
+                content_type = str(headers.get("Content-Type", "") or "")
+            if "text/event-stream" not in content_type.lower():
+                body = resp.read()
+                try:
+                    parsed = json.loads(body.decode("utf-8"))
+                    content = parsed["choices"][0]["message"].get("content") or ""
+                except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+                    raise LocalLlamaResponseError("response schema is invalid.") from exc
+                text = flt.feed(str(content)) + flt.flush()
+                if text.strip():
+                    yield text.strip()
+                return
+            leading = True
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if data_str == "[DONE]":
+                    break
+                try:
+                    event = json.loads(data_str)
+                except ValueError:
+                    continue
+                choices = event.get("choices") or []
+                if not choices:
+                    continue
+                delta = (choices[0].get("delta") or {}).get("content")
+                if delta is None:
+                    delta = (choices[0].get("message") or {}).get("content")
+                if not delta:
+                    continue
+                piece = flt.feed(str(delta))
+                if leading:
+                    piece = piece.lstrip()
+                    if piece:
+                        leading = False
+                if piece:
+                    yield piece
+            tail = flt.flush()
+            if leading:
+                tail = tail.lstrip()
+            tail = tail.rstrip()
+            if tail:
+                yield tail
+
     def generate(self, request: Any) -> str:
         """ModelRouter-compatible entry point (duck-typed ``ModelRequest``)."""
         messages: list[dict[str, str]] = []
