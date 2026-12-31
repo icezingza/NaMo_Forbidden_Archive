@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -10,14 +12,26 @@ router = APIRouter()
 MOUNTS: list = []
 
 
-MOUNTS.append(("/media/visual", StaticFiles(directory="Visual_Scenes", check_dir=False), "visual"))
-MOUNTS.append(("/media/audio", StaticFiles(directory="Audio_Layers", check_dir=False), "audio"))
-MOUNTS.append(("/ui", StaticFiles(directory="web", html=True, check_dir=False), "ui"))
+# Resolve static folders from the repository root, not the working directory,
+# so the UI still loads when uvicorn is started from another folder.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+MOUNTS.append(
+    (
+        "/media/visual",
+        StaticFiles(directory=_REPO_ROOT / "Visual_Scenes", check_dir=False),
+        "visual",
+    )
+)
+MOUNTS.append(
+    ("/media/audio", StaticFiles(directory=_REPO_ROOT / "Audio_Layers", check_dir=False), "audio")
+)
+MOUNTS.append(("/ui", StaticFiles(directory=_REPO_ROOT / "web", html=True, check_dir=False), "ui"))
 
 
 @router.get("/control-room")
 def get_control_room_page():
-    return FileResponse("web/control_room.html")
+    return FileResponse(_REPO_ROOT / "web" / "control_room.html")
 
 
 # ---------------------------------------------------------------------------

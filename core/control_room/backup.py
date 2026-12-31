@@ -72,6 +72,10 @@ class BackupManager:
                 )
             ]
         targets = [self.base_dir / "vector_db", *data_targets, self.base_dir / "system.yaml"]
+        # The state ledger lives in <repo>/state, not in the data directory.
+        ledger = self.base_dir / "state" / "namo_state.json"
+        if ledger.is_file() and ledger not in targets:
+            targets.append(ledger)
         from core.sqlite_store import db_path
 
         sqlite_file = db_path()
@@ -93,6 +97,9 @@ class BackupManager:
 
                 if target.is_file():
                     arcname = target.name
+                    if target == ledger:
+                        # Keep the ledger separate from a legacy data/namo_state.json.
+                        arcname = "state/namo_state.json"
                     zipf.write(target, arcname=arcname)
                     included_files.append(arcname)
                 elif target.is_dir():

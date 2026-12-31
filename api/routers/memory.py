@@ -41,4 +41,25 @@ async def delete_session(session_id: str):
     from core.sqlite_store import get_store
 
     result = get_store().delete_session(session_id)
-    return {"status": "deleted", "session_id": session_id, **result}
+    # The SQLite rows are gone, but a loaded engine still holds this session's
+    # recent turns in memory and would send them to the model on the next turn.
+    # Drop that in-process state, and the sticky aftercare flag, as well.
+    from api import deps
+    from core.aftercare_gate import GATE
+
+    engines_cleared: dict[str, bool] = {}
+    for name, inst in deps.compat._EngineRegistry._instances.items():
+        removed = False
+        for attr in deps._STATE_ATTRS:
+            store = getattr(inst, attr, None)
+            if isinstance(store, dict) and session_id in store:
+                del store[session_id]
+                removed = True
+        engines_cleared[name] = removed
+    GATE.reset(session_id)
+    return {
+        "status": "deleted",
+        "session_id": session_id,
+        **result,
+        "engines_cleared": engines_cleared,
+    }
