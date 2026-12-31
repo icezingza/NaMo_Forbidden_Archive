@@ -12,7 +12,19 @@ import re
 _STRAY = re.compile(
     r"<\|(?:im_start|im_end|endoftext|eot_id|start_header_id|end_header_id|begin_of_text)\|>"
     r"|</?think>"
+    # Relationship-state tags the lorebook asks the model to print, e.g. <REL:STRANGER>.
+    r"|<(?:REL:[A-Za-z_]{1,40}|BEAT|SENSUAL_REALISM)>"
 )
+_TAG_PREFIX = re.compile(r"<(?:REL(?::[A-Za-z_]{0,40})?|BEAT|SENSUAL_REALISM)")
+
+_TAG_STARTS = ("<REL:", "<BEAT>", "<SENSUAL_REALISM>")
+
+
+def _is_tag_prefix(tail: str) -> bool:
+    """True when tail is a strict prefix of a known lore tag, e.g. '<BE'."""
+    return len(tail) >= 2 and any(tag.startswith(tail) and tag != tail for tag in _TAG_STARTS)
+
+
 _OPEN = "<think>"
 _CLOSE = "</think>"
 _PARTIAL_CANDIDATES = (
@@ -49,6 +61,20 @@ class ThinkTagFilter:
 
     def feed(self, chunk: str) -> str:
         self._buf += chunk or ""
+        held = ""
+        if not self._in_think:
+            # Hold back an unfinished lore tag (<REL:...>, <BEAT>) so it can be removed once complete.
+            start = self._buf.rfind("<")
+            if start >= 0 and ">" not in self._buf[start:]:
+                tail = self._buf[start:]
+                if len(tail) <= 48 and (_TAG_PREFIX.match(tail) or _is_tag_prefix(tail)):
+                    held = tail
+                    self._buf = self._buf[:start]
+        out = self._feed_ready()
+        self._buf = self._buf + held
+        return out
+
+    def _feed_ready(self) -> str:
         out: list[str] = []
         while True:
             if self._in_think:
@@ -75,6 +101,9 @@ class ThinkTagFilter:
 
     def flush(self) -> str:
         rest, self._buf = self._buf, ""
+        start = rest.rfind("<")
+        if start >= 0 and ">" not in rest[start:] and _TAG_PREFIX.fullmatch(rest[start:]):
+            rest = rest[:start]
         if self._in_think:
             self._in_think = False
             return ""

@@ -276,6 +276,29 @@ class LocalLlamaProvider(BaseProvider):
         options = request.options_dict() if hasattr(request, "options_dict") else {}
         return self.chat(messages, model=getattr(request, "model_name", None), **options)
 
+    def context_size(self, timeout: float = 3.0) -> int | None:
+        """Return the server's per-slot context size (`n_ctx`) from `/props`.
+
+        Returns `None` when the server cannot be reached or does not report it.
+        """
+        root = self.base_url[: -len("/v1")] if self.base_url.endswith("/v1") else self.base_url
+        req = urllib.request.Request(f"{root}/props", method="GET")
+        try:
+            with self._opener.open(req, timeout=timeout) as resp:
+                props = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            return None
+        if not isinstance(props, dict):
+            return None
+        candidates = [props.get("n_ctx")]
+        settings = props.get("default_generation_settings")
+        if isinstance(settings, dict):
+            candidates.append(settings.get("n_ctx"))
+        for value in candidates:
+            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                return value
+        return None
+
     def health(self, timeout: float = 3.0) -> bool:
         root = self.base_url[: -len("/v1")] if self.base_url.endswith("/v1") else self.base_url
         req = urllib.request.Request(f"{root}/health", method="GET")

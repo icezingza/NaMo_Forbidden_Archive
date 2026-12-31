@@ -54,6 +54,8 @@ except Exception:  # pragma: no cover
 logger = logging.getLogger("NamoOmegaEngine")
 
 LOCAL_LLAMA_PROVIDER_NAMES = frozenset({"local_llama", "llamacpp", "llama_cpp", "llama.cpp"})
+# Tokens kept free for the chat template and special tokens added by the server.
+_LOCAL_TEMPLATE_MARGIN_TOKENS = 64
 
 AFTERCARE_TEXT = (
     "*โมหยุดทันที นั่งลงข้าง ๆ อย่างเงียบ ๆ หยิบผ้าอุ่นและแก้วน้ำวางไว้ให้*\n"
@@ -200,7 +202,9 @@ class NaMoOmegaEngine(BasePersonaEngine):
         self.llm_temperature = float(os.getenv("NAMO_LLM_TEMPERATURE", "0.85"))
         self.llm_max_tokens = int(os.getenv("NAMO_LLM_MAX_TOKENS", "240"))
         self.llm_memory_turns = int(os.getenv("NAMO_LLM_MEMORY_TURNS", "6"))
+        self._llm_context_window_explicit = bool(os.getenv("NAMO_LLM_CONTEXT_WINDOW", "").strip())
         self.llm_context_window = int(os.getenv("NAMO_LLM_CONTEXT_WINDOW", "8192"))
+        self._local_context_checked = False
         self.llm_base_url = os.getenv("NAMO_LLM_BASE_URL", settings.namo_llm_base_url)
         self.llm_provider_name = os.getenv("NAMO_LLM_PROVIDER", "primary")
         self.llm_system_prompt = os.getenv(
@@ -232,6 +236,17 @@ class NaMoOmegaEngine(BasePersonaEngine):
             self.llm_enabled = True
             self.llm_provider_name = self.llm_provider_name.strip().lower()
             self.model_router = ModelRouter({self.llm_provider_name: LocalLlamaProvider()})
+            # tiktoken (o200k) undercounts Thai for Qwen: a prompt estimated at
+            # ~1400 tokens was 4400+ tokens on llama-server and rejected with
+            # HTTP 400. Use the conservative Unicode estimate for local models.
+            self.context_allocator = ContextAllocator(
+                AllocatorConfig(
+                    context_window=self.llm_context_window,
+                    response_reserve=self.llm_max_tokens,
+                ),
+                token_counter=None,
+                estimation_method="conservative_unicode:local_llama",
+            )
         if self.model_router is None and self.llm_enabled and os.getenv("OPENAI_API_KEY"):
             self.model_router = ModelRouter(
                 {
@@ -419,6 +434,121 @@ class NaMoOmegaEngine(BasePersonaEngine):
         if len(history) > max_items:
             self.session_history[key] = history[-max_items:]
 
+    def _local_provider_instance(self):
+        router = getattr(self, "model_router", None)
+        if router is None:
+            return None
+        if (
+            str(getattr(self, "llm_provider_name", "")).strip().lower()
+            not in LOCAL_LLAMA_PROVIDER_NAMES
+        ):
+            return None
+        providers = getattr(router, "_providers", None) or getattr(router, "providers", None)
+        if isinstance(providers, dict) and providers:
+            return providers.get(self.llm_provider_name) or next(iter(providers.values()))
+        return None
+
+    def _sync_local_context_window(self) -> None:
+        """Match prompt budgeting to the local llama.cpp server's real `n_ctx`.
+
+        The default window (8192) is larger than the 4096-token context the local
+        kit and Termux start llama-server with, so prompts were rejected with
+        HTTP 400 (exceed_context_size_error). An explicit
+        `NAMO_LLM_CONTEXT_WINDOW` always wins. The probe is retried on later
+        turns while the server is unreachable.
+        """
+        if self._local_context_checked or self._llm_context_window_explicit:
+            return
+        provider = self._local_provider_instance()
+        probe = getattr(provider, "context_size", None)
+        if not callable(probe):
+            self._local_context_checked = True
+            return
+        n_ctx = probe()
+        if not n_ctx:
+            return
+        self._local_context_checked = True
+        if n_ctx == self.llm_context_window or n_ctx <= self.llm_max_tokens:
+            return
+        self.llm_context_window = int(n_ctx)
+        self.context_allocator = ContextAllocator(
+            AllocatorConfig(
+                context_window=self.llm_context_window,
+                response_reserve=self.llm_max_tokens,
+            ),
+            token_counter=None,
+            estimation_method="conservative_unicode:local_llama",
+        )
+        logger.info(
+            "[OMEGA ENGINE]: local llama.cpp context window set to %s tokens from server /props",
+            n_ctx,
+        )
+
+    def _fit_lorebook_placements(
+        self,
+        system_prompt: str,
+        messages: list[dict[str, str]],
+        session_id: str | None,
+    ) -> list[dict[str, str]]:
+        """Drop lorebook messages inserted after allocation if the prompt no longer fits.
+
+        `_apply_lorebook_message_placements` adds developer messages that the
+        allocator never counted, which can push a local 4096-token server over
+        its limit. Lorebook notes are removed (largest first) until the estimated
+        prompt fits; conversation messages are kept.
+        """
+        allocator = self.context_allocator
+        budget = (
+            allocator.config.context_window
+            - allocator.config.response_reserve
+            - _LOCAL_TEMPLATE_MARGIN_TOKENS
+        )
+
+        def total(items: list[dict[str, str]]) -> int:
+            count = allocator._count_tokens(system_prompt or "")
+            if system_prompt:
+                count += allocator.config.message_overhead_tokens
+            for message in items:
+                count += allocator._count_tokens(str(message.get("content", "")))
+                count += allocator.config.message_overhead_tokens
+            return count
+
+        fitted = [dict(message) for message in messages]
+        dropped = 0
+        while total(fitted) > budget:
+            lore = [
+                index
+                for index, message in enumerate(fitted)
+                if message.get("role") == "developer"
+                and str(message.get("content", "")).startswith("[LOREBOOK PLACEMENT:")
+            ]
+            if not lore:
+                break
+            largest = max(lore, key=lambda i: allocator._count_tokens(fitted[i].get("content", "")))
+            del fitted[largest]
+            dropped += 1
+        if dropped:
+            state = self._session_states.get(self._history_key(session_id))
+            if state is not None and isinstance(state.get("context_allocation"), dict):
+                state["context_allocation"].setdefault("truncated", {})[
+                    "lorebook_messages_dropped"
+                ] = dropped
+        return fitted
+
+    @staticmethod
+    def _fallback_user_text(user_input: str) -> str:
+        """User text for the offline fallback reply, without recalled-memory scaffolding."""
+        try:
+            from core.generation_pipeline import original_user_text
+
+            text = original_user_text(user_input)
+        except Exception:
+            text = user_input
+        marker = "\n\n[ข้อความของผู้ใช้]\n"
+        if text.startswith("[ความจำระยะยาว]") and marker in text:
+            text = text.split(marker, 1)[1]
+        return text
+
     def _allocate_llm_context(
         self,
         *,
@@ -428,6 +558,7 @@ class NaMoOmegaEngine(BasePersonaEngine):
         memory_text: str | None,
         user_input: str,
     ) -> tuple[str, list[dict[str, str]]]:
+        self._sync_local_context_window()
         system_text = "\n\n".join(block for block in system_blocks if block)
         labelled_memory = f"[Memory]: {memory_text}" if memory_text else None
         history = [*self._get_history(session_id), {"role": "user", "content": user_input}]
@@ -717,8 +848,10 @@ class NaMoOmegaEngine(BasePersonaEngine):
         )
         system_message = messages[:1] if messages and messages[0]["role"] == "system" else []
         history_messages = messages[len(system_message) :]
-        messages = system_message + self._apply_lorebook_message_placements(
-            history_messages, lorebook_plan
+        messages = system_message + self._fit_lorebook_placements(
+            system_message[0]["content"] if system_message else "",
+            self._apply_lorebook_message_placements(history_messages, lorebook_plan),
+            session_id,
         )
 
         full_text = ""
@@ -756,7 +889,9 @@ class NaMoOmegaEngine(BasePersonaEngine):
                     yield piece
         except Exception as exc:
             print(f"[OMEGA ENGINE]: LLM stream failed: {exc}")
-            full_text = state["personas"].generate_dialogue(user_input, state["sin_system"].rank)
+            full_text = state["personas"].generate_dialogue(
+                self._fallback_user_text(user_input), state["sin_system"].rank
+            )
             yield full_text
 
         if full_text:
@@ -1116,6 +1251,7 @@ class NaMoOmegaEngine(BasePersonaEngine):
             user_input=user_input,
         )
         routed_messages = self._apply_lorebook_message_placements(routed_messages, lorebook_plan)
+        routed_messages = self._fit_lorebook_placements(system_prompt, routed_messages, session_id)
 
         try:
             if self.model_router is not None:
@@ -1190,7 +1326,7 @@ class NaMoOmegaEngine(BasePersonaEngine):
         )
         if not text_response:
             text_response = state["personas"].generate_dialogue(
-                user_input, state["sin_system"].rank
+                self._fallback_user_text(user_input), state["sin_system"].rank
             )
 
         self._commit_ledger_transition(
