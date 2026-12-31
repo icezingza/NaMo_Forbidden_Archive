@@ -15,7 +15,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+# Run as the same non-root user as the API image so both can share /app/data.
+RUN groupadd -r appuser && useradd -r -g appuser appuser && chown appuser:appuser /app \
+    && mkdir -p /app/data && chown appuser:appuser /app/data
+
+COPY --chown=appuser:appuser . .
+
+# The entrypoint fixes ownership of bind-mounted data folders, then drops to appuser.
+ENTRYPOINT ["python", "/app/docker_entrypoint.py"]
 
 EXPOSE 8091
 

@@ -13,6 +13,17 @@ import requests
 from config import settings
 
 
+def _fallback_memory_key() -> str | None:
+    """When MEMORY_API_KEY is empty the memory service accepts the API keys."""
+    try:
+        from core.api_auth import configured_memory_keys
+
+        keys = configured_memory_keys()
+        return keys[0] if keys else None
+    except Exception:
+        return None
+
+
 class MemoryAdapter:
     """
     Wrapper for interaction history (user queries + bot responses + metadata).
@@ -118,8 +129,9 @@ class MemoryAdapter:
             "metadata": metadata,
         }
         headers: dict[str, str] = {}
-        if self._memory_key:
-            headers["x-api-key"] = self._memory_key
+        key = self._memory_key or _fallback_memory_key()
+        if key:
+            headers["x-api-key"] = key
         try:
             requests.post(self._memory_url, json=payload, headers=headers, timeout=2)
         except requests.RequestException as exc:

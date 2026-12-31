@@ -7,8 +7,10 @@ existing imports and test patches keep working.
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
+import os
 import sys
 import time
 from collections import defaultdict
@@ -181,7 +183,26 @@ def _normalize_base_url(value: str) -> str:
     return value.rstrip("/")
 
 
+def _sign_media_url(url: str) -> str:
+    """Add a per-file token so <img>/<audio> tags can load media when keys are set."""
+    from urllib.parse import urlsplit
+
+    from core.api_auth import configured_api_keys, media_token
+
+    keys = configured_api_keys()
+    path = urlsplit(url).path
+    if not keys or not path.startswith("/media/"):
+        return url
+    sep = "&" if "?" in url else "?"
+    return f"{url}{sep}namo_media={media_token(path, keys)}"
+
+
 def _resolve_media_url(path: str | None, base_url: str) -> str | None:
+    url = _resolve_media_url_unsigned(path, base_url)
+    return _sign_media_url(url) if url else url
+
+
+def _resolve_media_url_unsigned(path: str | None, base_url: str) -> str | None:
     if not path:
         return None
     if path.startswith("http://") or path.startswith("https://"):
@@ -220,6 +241,10 @@ def _store_memory_if_enabled(
     }
     headers = {}
     memory_key = compat.settings.memory_api_key
+    if not memory_key:
+        from adapters.memory import _fallback_memory_key
+
+        memory_key = _fallback_memory_key()
     if memory_key:
         headers["x-api-key"] = memory_key
     try:
@@ -253,6 +278,9 @@ def _resolve_plan(api_key: str | None) -> tuple[str, bool]:
         return default_plan, False
     if api_key in mapping:
         return mapping[api_key], True
+    single = os.getenv("NAMO_API_KEY", "").strip()
+    if single and api_key and hmac.compare_digest(api_key.encode(), single.encode()):
+        return default_plan, True
     return default_plan, False
 
 

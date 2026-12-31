@@ -9,6 +9,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:  # pragma: no cover
+    pass
+
 from config import settings, setup_logging
 from core.exceptions import NamoAPIError, error_payload
 
@@ -126,6 +133,11 @@ class MemoryManager:
             except json.JSONDecodeError:
                 return {"records": [], "protocol_metadata": {}}
 
+    def _refresh_from_store(self) -> None:
+        """Reload the SQLite-backed document so external edits are respected."""
+        if getattr(self, "_sqlite", False):
+            self.memory = self.load_memory()
+
     def save_memory(self):
         """
         Saves the current memory state to the JSON file.
@@ -169,6 +181,10 @@ class MemoryManager:
             The newly created MemoryRecord object.
         """
         with self._lock:
+            # Another process (the API) may have changed the shared document, for
+            # example DELETE /v1/sessions/{id}. Re-read it so a stale in-memory
+            # copy is never written back over those changes.
+            self._refresh_from_store()
             new_id = f"mem_{int(datetime.now().timestamp())}_{len(self.memory['records'])}"
             record_data = memory_request.model_dump()
             record_data["id"] = new_id
@@ -197,6 +213,7 @@ class MemoryManager:
             A list of MemoryRecord objects.
         """
         with self._lock:
+            self._refresh_from_store()
             # To prevent parroting and ensure thread safety, we copy the list inside the lock.
             # A more sophisticated approach would filter by recency or content similarity.
             searchable_records = list(self.memory.get("records", []))

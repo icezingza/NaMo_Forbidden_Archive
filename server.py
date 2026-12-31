@@ -8,6 +8,15 @@ This module stays as the entry point used by uvicorn, Docker and the tests
 
 import requests  # noqa: F401  (tests patch server.requests.post)
 
+# Load .env before the engine registry is built: engines read OPENAI_API_KEY,
+# NAMO_LLM_ENABLED and NAMO_LLM_PROVIDER from os.environ at construction time.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:  # pragma: no cover - optional in minimal environments
+    pass
+
 from api import deps  # noqa: F401
 from api.app import create_app, lifespan  # noqa: F401
 from api.deps import (  # noqa: F401

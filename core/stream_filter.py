@@ -15,7 +15,17 @@ _STRAY = re.compile(
 )
 _OPEN = "<think>"
 _CLOSE = "</think>"
-_PARTIAL_CANDIDATES = (_OPEN, _CLOSE, "<|im_start|>", "<|im_end|>", "<|endoftext|>")
+_PARTIAL_CANDIDATES = (
+    _OPEN,
+    _CLOSE,
+    "<|im_start|>",
+    "<|im_end|>",
+    "<|endoftext|>",
+    "<|eot_id|>",
+    "<|start_header_id|>",
+    "<|end_header_id|>",
+    "<|begin_of_text|>",
+)
 
 
 def _partial_suffix_len(text: str) -> int:

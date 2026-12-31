@@ -6,8 +6,8 @@ Environment variables:
 - MEMORY_API_KEY: key for the memory service (falls back to the API keys above).
 - NAMO_HOST / HOST: bind address. Without any key the service only starts
   when the bind address is loopback (development mode).
-- NAMO_ALLOW_NO_AUTH: set to 1 to allow running without a key on a
-  non-loopback bind address (not recommended).
+- Only a loopback bind address may run without a key. The bind address is
+  taken from the command line (--host), then NAMO_HOST / HOST.
 
 Clients send the key in the X-API-Key header or as "Authorization: Bearer <key>".
 """
@@ -49,8 +49,28 @@ def configured_memory_keys() -> list[str]:
     return keys
 
 
+def cli_bind_host(argv: list[str] | None = None) -> str | None:
+    """Bind address passed on the command line (uvicorn --host ...), if any."""
+    import sys
+
+    args = list(sys.argv if argv is None else argv)
+    found = None
+    for i, arg in enumerate(args):
+        if arg == "--host" and i + 1 < len(args):
+            found = args[i + 1]
+        elif arg.startswith("--host="):
+            found = arg.split("=", 1)[1]
+    return found.strip() if found and found.strip() else None
+
+
 def bind_host(default: str = "127.0.0.1") -> str:
-    return (os.getenv("NAMO_HOST") or os.getenv("HOST") or default).strip()
+    """Actual bind address: the command-line --host wins, then NAMO_HOST/HOST."""
+    cli = cli_bind_host()
+    if cli:
+        return cli
+    return (
+        os.getenv("NAMO_HOST") or os.getenv("HOST") or os.getenv("UVICORN_HOST") or default
+    ).strip()
 
 
 def is_loopback(host: str) -> bool:
@@ -68,12 +88,10 @@ def check_startup(service: str, keys: list[str], host: str | None = None) -> str
         return "auth"
     if is_loopback(host):
         return "dev-loopback"
-    if allow_no_auth():
-        return "no-auth-allowed"
     raise RuntimeError(
         f"{service}: no API key configured and bind address {host!r} is not loopback. "
         "Set NAMO_API_KEYS (or MEMORY_API_KEY for the memory service), bind to 127.0.0.1, "
-        "or set NAMO_ALLOW_NO_AUTH=1 if you really want an open service."
+        "Only a loopback bind address may run without a key."
     )
 
 
@@ -101,4 +119,17 @@ def request_allowed(headers, keys: list[str], host: str | None = None) -> bool:
     if keys:
         return key_matches(extract_key(headers), keys)
     host = bind_host() if host is None else host
-    return is_loopback(host) or allow_no_auth()
+    # Only loopback may serve requests without a key.
+    return is_loopback(host)
+
+
+def media_token(path: str, keys: list[str]) -> str:
+    """Token that lets a browser load one media file without sending a header."""
+    secret = ("namo-media:" + "|".join(keys)).encode("utf-8")
+    return hmac.new(secret, path.encode("utf-8"), "sha256").hexdigest()[:32]
+
+
+def media_token_valid(path: str, token: str | None, keys: list[str]) -> bool:
+    if not token or not keys:
+        return False
+    return hmac.compare_digest(media_token(path, keys), token)

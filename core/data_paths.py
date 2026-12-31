@@ -30,6 +30,10 @@ def data_file(name: str, *, migrate_legacy: bool = True) -> Path:
     """Return the path of name inside the data folder, migrating a legacy copy."""
     folder = data_dir()
     target = folder / name
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
     if migrate_legacy and not target.exists():
         legacy = REPO_ROOT / name
         if legacy.is_file() and legacy.resolve() != target.resolve():

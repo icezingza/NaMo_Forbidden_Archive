@@ -324,7 +324,9 @@ def is_safe_word(text):
     toks = Lorebook.tokenize(t)
     if toks is not None:
         return any(w.strip("\"'“”‘’….,!?()*- ") == SAFE_WORD for w in toks)
-    return re.search(r"(?<!ขอ)" + SAFE_WORD, t) is not None
+    # Same right boundary as core/thai_match.py: a following Thai letter means
+    # the word continues (for example อภัยให้ฉันด้วย), so it is not standalone.
+    return re.search(r"(?<!ขอ)" + SAFE_WORD + r"(?![\u0e00-\u0e7f])", t) is not None
 
 
 def strip_cjk(text):
@@ -338,6 +340,33 @@ SAFE_INSTRUCTION = (
     "พูดคำสั้น ๆ ที่ไม่กดดัน และถามสั้น ๆ ว่าอีกฝ่ายโอเคไหม "
     "คำนี้หมายถึงหยุดทันที ไม่ใช่การขอโทษ ห้ามวางเรื่องเป็นการขอโทษ ห้ามขอโทษ และห้ามเริ่มฉากใหม่"
 )
+
+
+def narrative_gate_decision(text):
+    """Shared deterministic gate, same as the Omega and Termux paths.
+
+    Returns ("withdrawal", None) for explicit stop requests, (reason, refusal)
+    for hard-blocked requests, or None when the turn may continue.
+    """
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from core.narrative_safety import NarrativeSafetyGate
+    except Exception:
+        return None
+    decision = NarrativeSafetyGate().evaluate(text or "")
+    if decision.reason_code == "SAFEWORD_OR_WITHDRAWAL":
+        from core.aftercare_gate import is_stop_request
+
+        # The narrative gate matches substrings; respect negation
+        # ("don't stop", "อย่าหยุด") like the shared aftercare gate.
+        if not is_stop_request(text) and not is_safe_word(text):
+            return None
+        return ("withdrawal", None)
+    if not decision.allowed:
+        return (decision.reason_code, decision.response or "ไม่สามารถดำเนินคำขอนี้ได้")
+    return None
 
 
 def clear_resume(text):
@@ -749,8 +778,27 @@ class Session:
         except Exception:
             ctype = ""
         if "text/event-stream" not in ctype.lower():
-            resp.close()
-            raise _StreamUnavailable()
+            # The server already generated the reply as plain JSON. Use it
+            # instead of asking it to generate the same reply again.
+            try:
+                resp_body = resp.read()
+            finally:
+                resp.close()
+            try:
+                data = json.loads(resp_body.decode("utf-8"))
+                choice = data["choices"][0]
+                content = (choice.get("message") or {}).get("content") or ""
+            except Exception:
+                raise _StreamUnavailable() from None
+            self.last_finish_reason = choice.get("finish_reason")
+            if content:
+                sink(content)
+            return (
+                content,
+                time.time() - t0,
+                data.get("usage", {}) or {},
+                data.get("timings", {}) or {},
+            )
         parts = []
         finish = None
         try:
@@ -792,6 +840,35 @@ class Session:
                 self.story.save()
         elif self.aftercare_mode and clear_resume(user_text):
             self.aftercare_mode = False
+        blocked = None
+        if not self.aftercare_mode:
+            blocked = narrative_gate_decision(user_text)
+            if blocked is not None and blocked[0] == "withdrawal":
+                self.aftercare_mode = True
+                if self.story is not None:
+                    self.story.data["aftercare_active"] = True
+                    self.story.save()
+                blocked = None
+        if blocked is not None:
+            # Hard block (minors, coercion, exploitation): fixed refusal, no model call.
+            validate_ages(self.cfg)
+            text = blocked[1]
+            self.last_finish_reason = "stop"
+            self.history.append({"role": "user", "content": user_text})
+            self.history.append({"role": "assistant", "content": text})
+            info = {
+                "elapsed_s": 0.0,
+                "usage": {},
+                "gen_tok_s": None,
+                "prompt_tok_s": None,
+                "predicted_n": 0,
+                "prompt_n": 0,
+                "lore": [],
+                "dropped_history": 0,
+                "notes": ["safety gate: " + blocked[0]],
+            }
+            self.log.append({"user": user_text, "raw": text, "reply": text, "info": info})
+            return text, info
         if self.aftercare_mode:
             # Care-only mode never displays or stores generated model text.
             validate_ages(self.cfg)
@@ -943,6 +1020,19 @@ def _sqlite_story_get(name):
         return data if isinstance(data, dict) else None
     except Exception:
         return None
+
+
+def _sqlite_story_forget(name):
+    """Drop long-term memories and the summary of story:<name> on restart."""
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from core.sqlite_store import get_store
+
+        get_store().delete_session("story:" + name)
+    except Exception:
+        pass
 
 
 def _sqlite_story_delete(name):

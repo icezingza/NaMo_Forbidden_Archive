@@ -84,6 +84,7 @@ services:
       - neo4j
     volumes:
       - ./core/memory:/app/core/memory:ro
+      - ./data:/app/data:rw
     restart: unless-stopped
     networks:
       - namo-network

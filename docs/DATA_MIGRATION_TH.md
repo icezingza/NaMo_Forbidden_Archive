@@ -40,7 +40,7 @@ cp -n backups/* data/backups/ 2>/dev/null || true
 - `NAMO_API_KEY` key เดี่ยว และเป็น key ที่บอท Telegram/Slack ใช้เรียก API
 - `MEMORY_API_KEY` key ของ memory service ถ้าว่างจะใช้ key ของ API
 - `NAMO_HOST` ที่อยู่ bind ค่าเริ่มต้น `127.0.0.1`
-- ถ้าไม่มี key และ bind ไม่ใช่ loopback ระบบจะไม่ยอมเริ่ม เว้นแต่ตั้ง `NAMO_ALLOW_NO_AUTH=1`
+- ถ้าไม่มี key และ bind ไม่ใช่ loopback ระบบจะไม่ยอมเริ่มเสมอ ต้องตั้ง API key หรือ bind กับ loopback เท่านั้น
 - ถ้าไม่มี key และ bind เป็น loopback จะเป็นโหมดพัฒนา ใช้ได้เฉพาะในเครื่อง
 
 Docker publish พอร์ตไว้ที่ `127.0.0.1` เท่านั้น memory service ย้ายเป็น 8091 และ emotion เป็น 8092 เพื่อไม่ชน llama.cpp ที่ 8082 และเว็บแชตที่ 8787 API ยังใช้ 8000

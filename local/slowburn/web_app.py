@@ -134,6 +134,7 @@ class App:
                 backup = story_dir / f"state.before-reset-{stamp}.json"
                 state.replace(backup)
             chat._sqlite_story_delete(name)
+            chat._sqlite_story_forget(name)
         use_preset = preset
         if (
             use_preset is None
