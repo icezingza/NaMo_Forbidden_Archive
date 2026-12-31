@@ -226,3 +226,22 @@ memory_protocol.json
 
 # Termux lite runtime files
 .termux-run/
+
+# Local Slow Burn runtime files (never commit)
+*.gguf
+models/
+runtime/
+llama-server
+llama-server.exe
+*.dll
+web_token.txt
+**/web_token.txt
+local/slowburn/stories/
+local/slowburn/transcripts/
+local/slowburn/web_runtime/
+stories/
+transcripts/
+.env
+*firebase*.json
+*serviceAccount*.json
+*service-account*.json

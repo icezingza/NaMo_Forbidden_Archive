@@ -81,8 +81,8 @@ curl -s -X POST http://127.0.0.1:8765/session/reset -H 'Content-Type: applicatio
 | `NAMO_LOCAL_LLAMA_BASE_URL` | `http://127.0.0.1:8082/v1` | ที่อยู่ llama-server |
 | `NAMO_LOCAL_LLAMA_TIMEOUT` | `300` | เวลารอคำตอบ (วินาที) โมเดลบน CPU มือถือตอบช้า |
 | `NAMO_TERMUX_PORT` | `8765` | พอร์ตแอป (ไม่ชนกับ 8081/8082) |
-| `NAMO_CHARACTER_AGE` / `NAMO_USER_AGE` | `26` / `28` | อายุทั้งสองฝ่าย ต้องไม่ต่ำกว่า 20 ไม่อย่างนั้นโปรแกรมจะไม่เริ่ม |
-| `NAMO_MIN_ADULT_AGE` | `20` | เกณฑ์อายุขั้นต่ำ ตั้งสูงขึ้นได้ (เช่น 21) แต่ตั้งต่ำกว่า 20 ไม่ได้ |
+| `NAMO_CHARACTER_AGE` / `NAMO_USER_AGE` | `26` / `28` | อายุทั้งสองฝ่าย ต้องไม่ต่ำกว่า 21 ไม่อย่างนั้นโปรแกรมจะไม่เริ่ม |
+| `NAMO_MIN_ADULT_AGE` | `21` | เกณฑ์อายุขั้นต่ำ ตั้งสูงขึ้นได้ แต่ตั้งต่ำกว่า 21 ไม่ได้ |
 | `NAMO_TERMUX_LOREBOOK` | `1` | ตั้ง `0` เพื่อปิด lorebook |
 | `NAMO_LLM_PROVIDER` | – | ตั้ง `local_llama` เพื่อให้ `server.py`/Omega ใช้ llama.cpp ในเครื่องแบบไม่ต้องมี key (ต้องติดตั้ง requirements ปกติ) |
 

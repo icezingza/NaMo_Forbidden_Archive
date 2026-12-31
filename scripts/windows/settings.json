@@ -1,0 +1,8 @@
+{
+    "model_path":  "mlabonne_Qwen3-4B-abliterated-Q4_K_M.gguf",
+    "template":  "auto",
+    "gpu_layers":  99,
+    "context":  4096,
+    "threads":  6,
+    "flash_attn":  true
+}

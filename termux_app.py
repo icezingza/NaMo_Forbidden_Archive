@@ -9,7 +9,7 @@ Safety rules (same approach as the Slow Burn runner):
 - unified safe word "อภัย" only when it stands alone (not inside "ขออภัย")
 - safe word forces aftercare with a fixed care text; aftercare stays on until the
   user clearly says to continue ("พร้อมแล้ว", "ไปต่อได้", /resume)
-- both parties must be adults (age >= 20, configurable, never below 20)
+- both parties must be adults (age >= 21, configurable, never below 21)
 - Thai lorebook keys match on word boundaries (pythainlp when available)
 """
 
@@ -32,7 +32,7 @@ from core.local_llama_provider import LocalLlamaError, LocalLlamaProvider  # noq
 from core.narrative_safety import NarrativeSafetyGate  # noqa: E402
 from core.thai_match import clear_resume, is_safe_word, key_in, tokenizer_available  # noqa: E402
 
-MIN_ADULT_AGE = 20
+MIN_ADULT_AGE = 21
 DEFAULT_APP_PORT = 8765
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 

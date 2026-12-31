@@ -605,7 +605,7 @@ function bindEvents() {
 }
 
 // ---------------------------------------------------------------------------
-// Age gate (18+) — mandatory front-door confirmation
+// Age gate (21+) — mandatory front-door confirmation
 // ---------------------------------------------------------------------------
 // Returns true when the app may boot now (gate absent or already confirmed).
 // Returns false while the gate is blocking; boot() is deferred until confirm.
@@ -643,7 +643,7 @@ function enforceAgeGate() {
       // Do not enter the app; replace the gate with a farewell that stays blocking.
       gate.innerHTML =
         '<div class="agegate__card"><div class="agegate__sigil"></div>' +
-        "<h2>ขอบคุณที่แวะมา</h2><p>เนื้อหานี้สำหรับผู้ที่มีอายุ 18 ปีขึ้นไปเท่านั้น</p></div>";
+        "<h2>ขอบคุณที่แวะมา</h2><p>เนื้อหานี้สำหรับผู้ที่มีอายุ 21 ปีขึ้นไปเท่านั้น</p></div>";
     });
   }
   return false;
@@ -667,7 +667,7 @@ function boot() {
 
 function init() {
   if (!enforceAgeGate()) {
-    return; // gate is blocking; boot() will run when the user confirms 18+
+    return; // gate is blocking; boot() will run when the user confirms 21+
   }
   boot();
 }

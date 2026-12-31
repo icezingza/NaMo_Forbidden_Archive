@@ -201,7 +201,7 @@ def test_age_validation() -> None:
             validate_ages(*ages)
     with pytest.raises(AgeConfigError):
         validate_ages(20, 20, 21)
-    # minimum can never be lowered below 20
+    # minimum can never be lowered below 21
     with pytest.raises(AgeConfigError):
         validate_ages(19, 25, 18)
 
@@ -224,4 +224,4 @@ def test_lorebook_loads_and_matches_boundaries() -> None:
     lore = LiteLorebook()
     assert lore.entries
     assert isinstance(lore.match("วันนี้อากาศดี"), list)
-    assert termux_app.MIN_ADULT_AGE == 20
+    assert termux_app.MIN_ADULT_AGE == 21
