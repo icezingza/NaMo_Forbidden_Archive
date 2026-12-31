@@ -125,6 +125,12 @@ class SecurityAuditor:
         critical_files = ["memory_history.json", "system.yaml"]
         for cfile in critical_files:
             cpath = self.base_dir / cfile
+            if cfile == "memory_history.json" and not cpath.exists():
+                from core.data_paths import data_dir
+
+                relocated = data_dir() / cfile
+                if relocated.exists():
+                    cpath = relocated
             if cpath.exists() and cpath.stat().st_size == 0:
                 findings.append(
                     {

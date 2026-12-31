@@ -72,11 +72,21 @@ class BackupManager:
                 )
             ]
         targets = [self.base_dir / "vector_db", *data_targets, self.base_dir / "system.yaml"]
+        from core.sqlite_store import db_path
+
+        sqlite_file = db_path()
 
         included_files = []
         start_time = time.time()
 
+        snapshot = None
+        if sqlite_file.is_file():
+            snapshot = self._sqlite_snapshot(sqlite_file)
+
         with zipfile.ZipFile(archive_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+            if snapshot is not None:
+                zipf.write(snapshot, arcname="namo.sqlite3")
+                included_files.append("namo.sqlite3")
             for target in targets:
                 if not target.exists():
                     continue
@@ -92,6 +102,16 @@ class BackupManager:
                             arcname = full_path.relative_to(self.base_dir)
                             zipf.write(full_path, arcname=str(arcname))
                             included_files.append(str(arcname))
+
+        if snapshot is not None:
+            try:
+                snapshot.unlink()
+            except OSError:
+                pass
+        try:
+            os.chmod(archive_path, 0o600)
+        except OSError:
+            pass
 
         file_size = archive_path.stat().st_size
         duration = round(time.time() - start_time, 3)
@@ -110,6 +130,34 @@ class BackupManager:
         }
         logger.info("Backup created successfully: %s (%d bytes)", archive_name, file_size)
         return summary
+
+    @staticmethod
+    def _sqlite_snapshot(source: Path) -> Path | None:
+        """Consistent copy of the WAL-mode database via the sqlite3 backup API."""
+        import sqlite3
+        import tempfile
+
+        fd, tmp = tempfile.mkstemp(prefix="namo-backup-", suffix=".sqlite3")
+        os.close(fd)
+        try:
+            os.chmod(tmp, 0o600)
+            src = sqlite3.connect(str(source), timeout=30)
+            try:
+                dst = sqlite3.connect(tmp)
+                try:
+                    src.backup(dst)
+                finally:
+                    dst.close()
+            finally:
+                src.close()
+            return Path(tmp)
+        except sqlite3.Error as err:
+            logger.warning("SQLite backup failed: %s", err)
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            return None
 
     def _rotate_backups(self) -> None:
         """Delete oldest backups if total exceeds max_backups."""

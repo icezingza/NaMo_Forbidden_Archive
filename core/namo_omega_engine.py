@@ -22,6 +22,27 @@ from core.roleplay.composite_lorebook import CompositeRoleplayLorebook
 from core.slowburn_lorebook import SlowBurnLorebook
 from core.state_ledger import SessionState, StateConflictError, StateLedger, StateLedgerError
 from core.thai_match import clear_resume, is_safe_word
+
+
+def _persist_aftercare(session_id: str, active: bool) -> None:
+    try:
+        from core.aftercare_gate import GATE
+
+        GATE.persist(session_id, active)
+    except Exception:
+        pass
+
+
+def _persisted_aftercare(session_id: str) -> bool:
+    """Restore sticky aftercare after a restart (shared with the API gate)."""
+    try:
+        from core.aftercare_gate import GATE
+
+        return GATE.active(session_id)
+    except Exception:
+        return False
+
+
 from core.token_counter import build_model_token_counter
 
 try:
@@ -260,7 +281,8 @@ class NaMoOmegaEngine(BasePersonaEngine):
                 "tension_meter": ledger_state.metadata.get("tension_meter", 0.0),
                 "narrative_safety": None,
                 "narrative_directive": None,
-                "aftercare_active": False,
+                "aftercare_active": _persisted_aftercare(key),
+                "session_key": key,
             }
         return self._session_states[key]
 
@@ -310,6 +332,9 @@ class NaMoOmegaEngine(BasePersonaEngine):
                     decision = self._aftercare_decision()
             elif decision.reason_code == "SAFEWORD_OR_WITHDRAWAL":
                 state["aftercare_active"] = True
+        _persist_aftercare(
+            str(state.get("session_key", "default")), bool(state.get("aftercare_active"))
+        )
         state["current_beat"] = decision.beat.value
         state["boundary_state"] = decision.boundary_state.value
         state["tension_meter"] = decision.tension_meter
@@ -534,14 +559,20 @@ class NaMoOmegaEngine(BasePersonaEngine):
         loop = asyncio.get_running_loop()
         done = object()
 
+        holder: dict[str, Any] = {}
+
         def produce():
             try:
-                for piece in provider.stream_chat(
+                source = provider.stream_chat(
                     messages,
                     model=self.llm_model,
                     temperature=self.llm_temperature,
                     max_tokens=self.llm_max_tokens,
-                ):
+                )
+                holder["source"] = source
+                for piece in source:
+                    if stop.is_set():
+                        break
                     loop.call_soon_threadsafe(queue.put_nowait, piece)
             except Exception as exc:  # surfaced to the consumer
                 loop.call_soon_threadsafe(queue.put_nowait, exc)
@@ -550,14 +581,27 @@ class NaMoOmegaEngine(BasePersonaEngine):
 
         import threading
 
+        stop = threading.Event()
         threading.Thread(target=produce, daemon=True).start()
-        while True:
-            item = await queue.get()
-            if item is done:
-                break
-            if isinstance(item, Exception):
-                raise item
-            yield item
+        try:
+            while True:
+                item = await queue.get()
+                if item is done:
+                    break
+                if isinstance(item, Exception):
+                    raise item
+                yield item
+        finally:
+            # Client cancelled or disconnected: stop the provider worker and
+            # close its HTTP response so local inference does not keep running.
+            stop.set()
+            source = holder.get("source")
+            close = getattr(source, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    pass
 
     async def stream_input(self, user_input: str, session_id: str | None = None):
         """Async streaming implementation"""

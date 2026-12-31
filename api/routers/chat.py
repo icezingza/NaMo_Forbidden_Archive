@@ -21,7 +21,13 @@ async def chat_with_namo(payload: deps.ChatInput, request: Request):
     if not deps.compat._rate_limiter.is_allowed(client_ip):
         raise HTTPException(status_code=429, detail="rate_limit_exceeded")
 
-    session_id = payload.session_id or str(uuid.uuid4())
+    if payload.session_id:
+        session_id = payload.session_id
+    elif request.url.path.rstrip("/").endswith("/session/chat"):
+        # Compatibility route: callers that omit session_id share "default".
+        session_id = "default"
+    else:
+        session_id = str(uuid.uuid4())
     deps._touch_session(session_id)
     result, engine_name = await deps._gated_or_engine(payload, session_id)
 
@@ -50,7 +56,9 @@ async def chat_with_namo_v1(
     if not deps.compat._rate_limiter.is_allowed(client_ip):
         raise HTTPException(status_code=429, detail="rate_limit_exceeded")
 
-    plan, allowed = deps._resolve_plan(x_api_key)
+    from core.api_auth import extract_key
+
+    plan, allowed = deps._resolve_plan(extract_key(request.headers) or x_api_key)
     if not allowed and deps.compat.settings.namo_api_keys:
         raise HTTPException(status_code=401, detail="invalid_api_key")
 
@@ -122,7 +130,9 @@ async def chat_stream(
     if not deps.compat._rate_limiter.is_allowed(client_ip):
         raise HTTPException(status_code=429, detail="rate_limit_exceeded")
 
-    plan, allowed = deps._resolve_plan(x_api_key)
+    from core.api_auth import extract_key
+
+    plan, allowed = deps._resolve_plan(extract_key(request.headers) or x_api_key)
     if not allowed and deps.compat.settings.namo_api_keys:
         raise HTTPException(status_code=401, detail="invalid_api_key")
 

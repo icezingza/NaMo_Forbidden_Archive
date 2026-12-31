@@ -135,7 +135,12 @@ class DarkNaMoSystem(BasePersonaEngine):
         effective_session = session_id or "default"
         intensity = self._get_intensity(effective_session)
 
-        if SAFE_WORD in user_input:
+        from core.generation_pipeline import original_user_text
+        from core.thai_match import is_safe_word
+
+        # Check only the user's own message (not recalled memory prefixed to it)
+        # and only a standalone safe word, so "ขออภัย" does not trigger.
+        if is_safe_word(original_user_text(user_input)):
             self._set_intensity(effective_session, 1)
             desire_map = {
                 "primary_desire": "aftercare",
@@ -144,7 +149,7 @@ class DarkNaMoSystem(BasePersonaEngine):
                 "raw_input": user_input,
             }
             self.log_to_memory(
-                user_input,
+                original_user_text(user_input),
                 SAFE_WORD_RESPONSE,
                 desire_map,
                 effective_session,
@@ -191,7 +196,7 @@ class DarkNaMoSystem(BasePersonaEngine):
         text = self.dialogue_engine.generate_response(desire_map, intensity)
 
         # 5. บันทึกความทรงจำ (ผ่าน Memory Adapter)
-        self.log_to_memory(user_input, text, desire_map, effective_session)
+        self.log_to_memory(original_user_text(user_input), text, desire_map, effective_session)
 
         # 6. Cognitive cycle
         cog_output: dict = {}

@@ -86,17 +86,23 @@ def record_turn(
     *,
     store: SQLiteStore | None = None,
     summarizer: Callable[[str, list[str]], str | None] | None = None,
+    store_rows: bool = True,
 ) -> dict:
-    """Store one turn and refresh the rolling summary every N turns."""
+    """Store one turn and refresh the rolling summary every N turns.
+
+    ``store_rows=False`` only updates the turn counter and summary, for engines
+    that already stored the turn themselves.
+    """
     store = store or get_store()
     sid = session_id or "default"
-    store.add_memory(sid, f"user: {user_text}", role="user", source="turn")
-    store.add_memory(sid, f"assistant: {reply}", role="assistant", source="turn")
+    if store_rows:
+        store.add_memory(sid, f"user: {user_text}", role="user", source="turn")
+        store.add_memory(sid, f"assistant: {reply}", role="assistant", source="turn")
     turns = store.bump_turn(sid)
     updated = False
     if turns % summary_interval() == 0:
         recent = store.recent(sid, limit=summary_interval() * 2)
-        lines = [r["content"] for r in recent if r.get("source") == "turn"]
+        lines = [r["content"] for r in recent if r.get("source") in ("turn", "memory_adapter")]
         previous = store.get_summary(sid)
         fn = summarizer or _local_model_summary
         summary = fn(previous, lines)

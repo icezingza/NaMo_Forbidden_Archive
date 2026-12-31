@@ -63,11 +63,25 @@ def _restrict(path: Path) -> None:
 class SQLiteStore:
     def __init__(self, path: str | Path | None = None) -> None:
         self.path = Path(path) if path else db_path()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        parent = self.path.parent
+        parent_existed = parent.exists()
+        parent.mkdir(parents=True, exist_ok=True)
+        # Only restrict a directory this store created, or the private default
+        # data directory. Never chmod an arbitrary existing parent such as /tmp
+        # when NAMO_SQLITE_PATH points into a shared directory.
         try:
-            os.chmod(self.path.parent, 0o700)
+            default_parent = data_dir().resolve()
         except OSError:
-            pass
+            default_parent = data_dir()
+        try:
+            is_default = parent.resolve() == default_parent
+        except OSError:
+            is_default = False
+        if not parent_existed or is_default:
+            try:
+                os.chmod(parent, 0o700)
+            except OSError:
+                pass
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False, timeout=30)
         self._conn.row_factory = sqlite3.Row
@@ -304,6 +318,21 @@ class SQLiteStore:
         return json.loads(row["state"]) if row else None
 
     # ----------------------------------------------------------- export/delete
+    @staticmethod
+    def _entry_session(entry: Any) -> str:
+        if isinstance(entry, dict):
+            sid = entry.get("session_id")
+            if sid:
+                return str(sid)
+        return "default"
+
+    def _doc_entries_for_session(self, name: str, session_id: str, key: str | None) -> list:
+        doc = self.get_document(name)
+        items = doc.get(key, []) if key and isinstance(doc, dict) else doc
+        if not isinstance(items, list):
+            return []
+        return [e for e in items if self._entry_session(e) == session_id]
+
     def export_session(self, session_id: str) -> dict[str, Any]:
         with self._lock:
             memories = [
@@ -327,9 +356,47 @@ class SQLiteStore:
             "session": dict(session) if session else None,
             "summary": dict(summary) if summary else None,
             "memories": memories,
+            "history": self._doc_entries_for_session("memory_history", session_id, None),
+            "protocol_records": self._doc_entries_for_session(
+                "memory_protocol", session_id, "records"
+            ),
         }
 
+    def _drop_doc_session(self, name: str, session_id: str, key: str | None) -> int:
+        """Remove one session's entries from a compatibility document. Caller holds lock."""
+        row = self._conn.execute("SELECT value FROM kv WHERE key = ?", (f"doc:{name}",)).fetchone()
+        if row is None:
+            return 0
+        try:
+            doc = json.loads(row["value"])
+        except ValueError:
+            return 0
+        if key is not None:
+            if not isinstance(doc, dict) or not isinstance(doc.get(key), list):
+                return 0
+            items = doc[key]
+        else:
+            if not isinstance(doc, list):
+                return 0
+            items = doc
+        kept = [e for e in items if self._entry_session(e) != session_id]
+        removed = len(items) - len(kept)
+        if not removed:
+            return 0
+        if key is not None:
+            doc[key] = kept
+            value = doc
+        else:
+            value = kept
+        self._conn.execute(
+            "UPDATE kv SET value = ? WHERE key = ?",
+            (json.dumps(value, ensure_ascii=False, default=str), f"doc:{name}"),
+        )
+        return removed
+
     def delete_session(self, session_id: str) -> dict[str, int]:
+        """Delete a session everywhere: rows, FTS index, summaries, sessions and
+        the compatibility documents (memory_history, memory_protocol)."""
         with self._lock, self._conn:
             n = self._conn.execute(
                 "DELETE FROM memories WHERE session_id = ?", (session_id,)
@@ -338,7 +405,39 @@ class SQLiteStore:
                 "DELETE FROM summaries WHERE session_id = ?", (session_id,)
             ).rowcount
             self._conn.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
-        return {"memories_deleted": n, "summaries_deleted": s}
+            h = self._drop_doc_session("memory_history", session_id, None)
+            p = self._drop_doc_session("memory_protocol", session_id, "records")
+            if self.fts_enabled:
+                try:
+                    self._conn.execute("INSERT INTO memories_fts(memories_fts) VALUES ('optimize')")
+                except sqlite3.OperationalError:
+                    pass
+        # Also remember the deletion so later upgrade steps never bring it back.
+        self._mark_deleted_session(session_id)
+        return {
+            "memories_deleted": n,
+            "summaries_deleted": s,
+            "history_deleted": h,
+            "protocol_deleted": p,
+        }
+
+    def _mark_deleted_session(self, session_id: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO kv(key, value) VALUES (?, ?)",
+                (f"deleted_session:{session_id}", str(time.time())),
+            )
+
+    def deleted_sessions(self) -> set[str]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT key FROM kv WHERE key LIKE 'deleted_session:%'"
+            ).fetchall()
+        return {r["key"][len("deleted_session:") :] for r in rows}
+
+    def clear_session_memories(self, session_id: str) -> dict[str, int]:
+        """Forget a session's long-term memories and summary (story restart)."""
+        return self.delete_session(session_id)
 
     def apply_retention(self, days: float | None = None) -> int:
         """Delete memories older than the retention window. 0 or unset disables it."""
@@ -351,9 +450,78 @@ class SQLiteStore:
             return 0
         cutoff = time.time() - days * 86400
         with self._lock, self._conn:
-            return self._conn.execute(
+            affected = [
+                r["session_id"]
+                for r in self._conn.execute(
+                    "SELECT DISTINCT session_id FROM memories WHERE created_at < ?", (cutoff,)
+                ).fetchall()
+            ]
+            removed = self._conn.execute(
                 "DELETE FROM memories WHERE created_at < ?", (cutoff,)
             ).rowcount
+            # Summaries are built from memory rows, so expired details must not
+            # survive inside a summary. Rebuild from what is left, or drop it.
+            for sid in affected:
+                rows = self._conn.execute(
+                    "SELECT content FROM memories WHERE session_id = ? ORDER BY id", (sid,)
+                ).fetchall()
+                if not rows:
+                    self._conn.execute("DELETE FROM summaries WHERE session_id = ?", (sid,))
+                    continue
+                lines: list[str] = []
+                for r in rows:
+                    line = (r["content"] or "").strip()
+                    if line and line not in lines:
+                        lines.append(line)
+                if len(lines) > 24:
+                    lines = lines[:12] + lines[-12:]
+                self._conn.execute(
+                    "UPDATE summaries SET summary = ?, method = 'retention-rebuild',"
+                    " updated_at = ? WHERE session_id = ?",
+                    ("\n".join(lines), time.time(), sid),
+                )
+            # Summaries whose session has no memory rows left at all.
+            self._conn.execute(
+                "DELETE FROM summaries WHERE session_id NOT IN"
+                " (SELECT DISTINCT session_id FROM memories)"
+                " AND updated_at < ?",
+                (cutoff,),
+            )
+            self._expire_doc_history(cutoff)
+            return removed
+
+    def _expire_doc_history(self, cutoff: float) -> None:
+        """Drop compatibility history entries older than the cutoff. Caller holds lock."""
+        from datetime import datetime
+
+        row = self._conn.execute(
+            "SELECT value FROM kv WHERE key = ?", ("doc:memory_history",)
+        ).fetchone()
+        if row is None:
+            return
+        try:
+            doc = json.loads(row["value"])
+        except ValueError:
+            return
+        if not isinstance(doc, list):
+            return
+        kept = []
+        for entry in doc:
+            stamp = entry.get("timestamp") if isinstance(entry, dict) else None
+            ts = None
+            if isinstance(stamp, str):
+                try:
+                    ts = datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+                except ValueError:
+                    ts = None
+            if ts is not None and ts < cutoff:
+                continue
+            kept.append(entry)
+        if len(kept) != len(doc):
+            self._conn.execute(
+                "UPDATE kv SET value = ? WHERE key = ?",
+                (json.dumps(kept, ensure_ascii=False, default=str), "doc:memory_history"),
+            )
 
     # ------------------------------------------------------------- documents
     def get_document(self, name: str) -> Any:
@@ -526,8 +694,115 @@ def migrate_json_files(
         store._mark(key)
         counts["story_state"] = n
 
+    upgraded = sync_legacy_documents(store)
+    if upgraded:
+        counts.update(upgraded)
+
     if counts:
         logger.info("[SQLite]: migration counts %s", counts)
+    return counts
+
+
+def _protocol_record(row: dict[str, Any]) -> dict[str, Any]:
+    """Turn a migrated memories row back into a memory_protocol record."""
+    meta = None
+    if row.get("meta"):
+        try:
+            meta = json.loads(row["meta"])
+        except (TypeError, ValueError):
+            meta = None
+    rec = dict(meta) if isinstance(meta, dict) else {"content": row.get("content", "")}
+    rec.setdefault("content", row.get("content", ""))
+    rec.setdefault("type", "contextual")
+    if row.get("session_id") and not rec.get("session_id"):
+        rec["session_id"] = row["session_id"]
+    if not rec.get("id"):
+        rec["id"] = f"migrated_{row.get('id')}"
+    if not rec.get("created_at"):
+        from datetime import UTC, datetime
+
+        rec["created_at"] = datetime.fromtimestamp(
+            float(row.get("created_at") or 0), UTC
+        ).isoformat()
+    return rec
+
+
+def sync_legacy_documents(store: SQLiteStore) -> dict[str, int]:
+    """Make migrated legacy records visible to the compatibility documents.
+
+    PR #56 imported memory_protocol.json and memory_history.json into the
+    ``memories`` table, but MemoryManager reads ``doc:memory_protocol`` and
+    MemoryAdapter reads ``doc:memory_history``. This upgrade copies the rows
+    that are still present in ``memories`` into those documents once. It reads
+    only the table, never the legacy JSON files, and skips sessions that were
+    deleted, so data the user deleted is never restored. Idempotent.
+    """
+    key = "upgraded:legacy_documents_v1"
+    if store._migrated(key):
+        return {}
+    counts: dict[str, int] = {}
+    deleted = store.deleted_sessions()
+    with store._lock:
+        rows = [
+            dict(r)
+            for r in store._conn.execute(
+                "SELECT id, session_id, content, source, created_at, meta FROM memories"
+                " WHERE source IN ('memory_protocol.json', 'memory_history.json')"
+                " ORDER BY id"
+            ).fetchall()
+        ]
+    rows = [r for r in rows if (r["session_id"] or "default") not in deleted]
+
+    proto_rows = [r for r in rows if r["source"] == "memory_protocol.json"]
+    if proto_rows:
+        doc = store.get_document("memory_protocol")
+        if not isinstance(doc, dict):
+            doc = {"records": [], "protocol_metadata": {}}
+        records = doc.setdefault("records", [])
+        if not isinstance(records, list):
+            records = doc["records"] = []
+        known = {r.get("id") for r in records if isinstance(r, dict) and r.get("id")}
+        added = 0
+        for row in proto_rows:
+            rec = _protocol_record(row)
+            if rec.get("id") in known:
+                continue
+            records.append(rec)
+            known.add(rec.get("id"))
+            added += 1
+        doc.setdefault("protocol_metadata", {})
+        if added:
+            store.set_document("memory_protocol", doc)
+        counts["protocol_document"] = added
+
+    hist_rows = [r for r in rows if r["source"] == "memory_history.json"]
+    if hist_rows:
+        history = store.get_document("memory_history")
+        if not isinstance(history, list):
+            history = []
+        seen = {json.dumps(e, sort_keys=True, ensure_ascii=False, default=str) for e in history}
+        added = 0
+        prefix = []
+        for row in hist_rows:
+            meta = None
+            if row.get("meta"):
+                try:
+                    meta = json.loads(row["meta"])
+                except (TypeError, ValueError):
+                    meta = None
+            entry = meta if isinstance(meta, dict) else {"user": row.get("content", "")}
+            marker = json.dumps(entry, sort_keys=True, ensure_ascii=False, default=str)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            prefix.append(entry)
+            added += 1
+        if added:
+            # Migrated entries are older than anything written after the upgrade.
+            store.set_document("memory_history", prefix + history)
+        counts["history_document"] = added
+
+    store._mark(key)
     return counts
 
 

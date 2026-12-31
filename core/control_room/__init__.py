@@ -31,7 +31,8 @@ class ControlRoomManager:
         self.base_dir = base_dir or Path(".")
         self.registry = AgentRegistry()
         self.router = SystemTaskRouter()
-        self.backup = BackupManager(base_dir=self.base_dir)
+        # Pass the original value so the default manager backs up the data directory.
+        self.backup = BackupManager(base_dir=base_dir)
         self.auditor = SecurityAuditor(base_dir=self.base_dir)
         self.scheduler = CronPlanner()
         self.analyzer = ArchitectureAnalyzer()

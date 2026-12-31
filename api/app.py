@@ -70,7 +70,18 @@ async def _require_api_key(request: Request, call_next):
     from core.api_auth import PUBLIC_PATHS, configured_api_keys, request_allowed
 
     path = request.url.path
+    if path == "/ui/age-confirm" and request.method == "POST":
+        return await ui.confirm_age(request)
+    gate = ui.age_gate_response(request)
+    if gate is not None:
+        return gate
     public = path in PUBLIC_PATHS or path == "/ui" or path.startswith("/ui/")
+    if not public and path.startswith("/media/"):
+        from core.api_auth import media_token_valid
+
+        keys = configured_api_keys()
+        if keys and media_token_valid(path, request.query_params.get("namo_media"), keys):
+            return await call_next(request)
     if request.method == "OPTIONS" or public:
         return await call_next(request)
     if not request_allowed(request.headers, configured_api_keys()):
