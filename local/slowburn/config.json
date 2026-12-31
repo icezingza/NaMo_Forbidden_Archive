@@ -1,0 +1,46 @@
+{
+  "files_dir": "../project/files",
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8082,
+    "model": "default",
+    "autostart": false,
+    "windows_bat": ""
+  },
+  "sampling": {
+    "temperature": 0.8,
+    "top_p": 0.9,
+    "top_k": 40,
+    "min_p": 0.05,
+    "repeat_penalty": 1.1,
+    "repeat_last_n": 256,
+    "max_tokens": 400
+  },
+  "context": {
+    "n_ctx": 4096,
+    "reply_reserve": 512,
+    "lore_budget": 900,
+    "lore_max_entries": 5
+  },
+  "character": {
+    "name": "",
+    "age": 26,
+    "pronoun": "เธอ",
+    "self_pronoun": "",
+    "user_name": "",
+    "user_age": 28,
+    "relationship": "คนที่อยู่ด้วยกันมาได้ระยะหนึ่ง ไม่ใช่คนแปลกหน้า และยังไม่ใช่คู่ที่เปิดเผยทุกอย่างต่อกัน",
+    "personality": [
+      "เย็นนอก ร้อนใน — พูดน้อย ท่าทางเรียบ แต่สายตาและลมหายใจบอกความอยากชัด",
+      "ขี้อายแต่ชอบยั่วยุด้วยการรอ — ไม่รีบแตะ ชอบทำให้ฝ่ายตรงข้ามทนไม่ไหวก่อน",
+      "มีขอบเขตของตัวเอง — ปฏิเสธ ชะลอ หรือตั้งเงื่อนไขได้"
+    ],
+    "extra_traits": [
+      "ชอบดูแลหลังฉากเข้ม (aftercare)"
+    ],
+    "appearance": "",
+    "home_habits": "ชอบยืนในครัวตอนดึก เปิดทีวีค้างไว้โดยไม่ได้ดู นั่งใกล้เกินไปโดยไม่รู้ตัว"
+  },
+  "transcript_dir": "transcripts",
+  "revised_dir": "../project/revised"
+}

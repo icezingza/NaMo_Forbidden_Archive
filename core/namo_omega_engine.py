@@ -11,11 +11,17 @@ from core.base_persona import BasePersonaEngine
 from core.context_allocator import AllocatorConfig, ContextAllocator
 from core.intent_analyzer import IntentAnalyzer
 from core.model_router import ModelRouter, OpenAICompatibleProvider
-from core.narrative_safety import NarrativeSafetyDecision, NarrativeSafetyGate
+from core.narrative_safety import (
+    BoundaryState,
+    NarrativeBeat,
+    NarrativeSafetyDecision,
+    NarrativeSafetyGate,
+)
 from core.relationship_engine import RelationshipEngine
-from core.slowburn_lorebook import SlowBurnLorebook
 from core.roleplay.composite_lorebook import CompositeRoleplayLorebook
+from core.slowburn_lorebook import SlowBurnLorebook
 from core.state_ledger import SessionState, StateConflictError, StateLedger, StateLedgerError
+from core.thai_match import clear_resume, is_safe_word
 from core.token_counter import build_model_token_counter
 
 try:
@@ -25,6 +31,13 @@ except Exception:  # pragma: no cover
 
 
 logger = logging.getLogger("NamoOmegaEngine")
+
+LOCAL_LLAMA_PROVIDER_NAMES = frozenset({"local_llama", "llamacpp", "llama_cpp", "llama.cpp"})
+
+AFTERCARE_TEXT = (
+    "*โมหยุดทันที นั่งลงข้าง ๆ อย่างเงียบ ๆ หยิบผ้าอุ่นและแก้วน้ำวางไว้ให้*\n"
+    '"โมอยู่ตรงนี้ ...คุณโอเคไหม"'
+)
 
 
 @dataclass
@@ -146,10 +159,11 @@ class NaMoOmegaEngine(BasePersonaEngine):
         self.intent_analyzer = IntentAnalyzer()
         self.lorebook = SlowBurnLorebook()
         from core.roleplay.fullport_v2_lorebook import FullPortV2Lorebook
+
         fullport_lorebook = FullPortV2Lorebook(
             mode=os.getenv("NAMO_ROLEPLAY_MODE", "compact"),
             max_matches=int(os.getenv("NAMO_ROLEPLAY_MAX_MATCHES", "2")),
-            max_context_chars=int(os.getenv("NAMO_ROLEPLAY_MAX_CONTEXT_CHARS", "8000"))
+            max_context_chars=int(os.getenv("NAMO_ROLEPLAY_MAX_CONTEXT_CHARS", "8000")),
         )
         self.lorebook = CompositeRoleplayLorebook(
             self.lorebook,
@@ -186,6 +200,17 @@ class NaMoOmegaEngine(BasePersonaEngine):
         )
         self.state_ledger = state_ledger or StateLedger()
         self.model_router = model_router
+        if (
+            self.model_router is None
+            and self.llm_provider_name.strip().lower() in LOCAL_LLAMA_PROVIDER_NAMES
+        ):
+            # Keyless local llama.cpp server (e.g. Termux). Selected explicitly via
+            # NAMO_LLM_PROVIDER=local_llama; never needs OPENAI_API_KEY.
+            from core.local_llama_provider import LocalLlamaProvider
+
+            self.llm_enabled = True
+            self.llm_provider_name = self.llm_provider_name.strip().lower()
+            self.model_router = ModelRouter({self.llm_provider_name: LocalLlamaProvider()})
         if self.model_router is None and self.llm_enabled and os.getenv("OPENAI_API_KEY"):
             self.model_router = ModelRouter(
                 {
@@ -235,17 +260,56 @@ class NaMoOmegaEngine(BasePersonaEngine):
                 "tension_meter": ledger_state.metadata.get("tension_meter", 0.0),
                 "narrative_safety": None,
                 "narrative_directive": None,
+                "aftercare_active": False,
             }
         return self._session_states[key]
+
+    @staticmethod
+    def _aftercare_decision() -> NarrativeSafetyDecision:
+        return NarrativeSafetyDecision(
+            True,
+            BoundaryState.RECOVERY,
+            NarrativeBeat.RECOVERY,
+            0.0,
+            "AFTERCARE_CONTINUES",
+            "อยู่ในช่วง aftercare ดูแลอย่างสงบ ไม่ยั่วยุ และไม่เริ่มฉากใหม่",
+            AFTERCARE_TEXT,
+        )
+
+    def _unified_safe_word_decision(
+        self, user_input: str, state: dict[str, Any]
+    ) -> NarrativeSafetyDecision | None:
+        """Unified safe word "อภัย" (standalone only, not inside "ขออภัย")."""
+        if not is_safe_word(user_input):
+            return None
+        state["aftercare_active"] = True
+        return NarrativeSafetyDecision(
+            True,
+            BoundaryState.RECOVERY,
+            NarrativeBeat.RECOVERY,
+            0.0,
+            "SAFE_WORD_AFTERCARE",
+            "ผู้ใช้ใช้ safe word อภัย หยุดฉากทันทีและเข้าสู่ aftercare",
+            AFTERCARE_TEXT,
+        )
 
     def _evaluate_narrative_safety(
         self, user_input: str, state: dict[str, Any]
     ) -> NarrativeSafetyDecision:
-        decision = self.narrative_safety.evaluate(
-            user_input,
-            current_beat=str(state.get("current_beat", "tease")),
-            tension_meter=float(state.get("tension_meter", 0.0)),
-        )
+        decision = self._unified_safe_word_decision(user_input, state)
+        if decision is None:
+            decision = self.narrative_safety.evaluate(
+                user_input,
+                current_beat=str(state.get("current_beat", "tease")),
+                tension_meter=float(state.get("tension_meter", 0.0)),
+            )
+            if decision.allowed and state.get("aftercare_active"):
+                if clear_resume(user_input):
+                    state["aftercare_active"] = False
+                else:
+                    decision = self._aftercare_decision()
+            elif decision.reason_code == "SAFEWORD_OR_WITHDRAWAL":
+                state["aftercare_active"] = True
         state["current_beat"] = decision.beat.value
         state["boundary_state"] = decision.boundary_state.value
         state["tension_meter"] = decision.tension_meter
@@ -464,9 +528,14 @@ class NaMoOmegaEngine(BasePersonaEngine):
         intent = self.intent_analyzer.analyze(user_input)
         cog_output = self._run_cognitive_cycle(user_input)
         emo_snapshot = cog_output.get("emotion") if cog_output else None
-        
-        base_roleplay_context = self.lorebook.fullport.get_base_context() if hasattr(self.lorebook, "fullport") and hasattr(self.lorebook.fullport, "get_base_context") else ""
-        
+
+        base_roleplay_context = (
+            self.lorebook.fullport.get_base_context()
+            if hasattr(self.lorebook, "fullport")
+            and hasattr(self.lorebook.fullport, "get_base_context")
+            else ""
+        )
+
         system_blocks = [
             base_roleplay_context,
             self._build_dynamic_context(state, emotion_snapshot=emo_snapshot),
@@ -474,7 +543,6 @@ class NaMoOmegaEngine(BasePersonaEngine):
             f"[Narrative Safety]: {safety_decision.directive}",
         ]
         system_blocks = [block for block in system_blocks if block]
-
 
         cognitive = getattr(self, "cognitive", None)
         if cognitive is not None and cog_output is not None:
@@ -488,15 +556,19 @@ class NaMoOmegaEngine(BasePersonaEngine):
 
         denial_counter = self._resolve_denial_counter(user_input, state)
         ledger = state.get("ledger_state")
-        recent_ids = ledger.metadata.get("recent_lorebook_ids", []) if ledger and hasattr(ledger, "metadata") else []
-        
+        recent_ids = (
+            ledger.metadata.get("recent_lorebook_ids", [])
+            if ledger and hasattr(ledger, "metadata")
+            else []
+        )
+
         base_limit = int(os.getenv("NAMO_ROLEPLAY_MAX_MATCHES", "2"))
         dynamic_limit = base_limit
         if tension_meter >= 70:
             dynamic_limit += 2
         elif tension_meter >= 40:
             dynamic_limit += 1
-        
+
         lorebook_plan = self.lorebook.get_injection_plan(
             user_input=user_input,
             ai_history=self._get_history(session_id),
@@ -505,17 +577,17 @@ class NaMoOmegaEngine(BasePersonaEngine):
             recent_lorebook_ids=recent_ids,
             dynamic_max_matches=dynamic_limit,
         )
-        
+
         # Track used IDs
         used_ids = []
         for placement_items in lorebook_plan.values():
             for item in placement_items:
                 if "id" in item:
                     used_ids.append(item["id"])
-                    
+
         if used_ids and ledger and hasattr(ledger, "metadata"):
             updated_recent = recent_ids + used_ids
-            ledger.metadata["recent_lorebook_ids"] = updated_recent[-15:] # Keep last 15
+            ledger.metadata["recent_lorebook_ids"] = updated_recent[-15:]  # Keep last 15
 
         push_pull = ""
         if self.lorebook.detect_rushed_input(user_input):

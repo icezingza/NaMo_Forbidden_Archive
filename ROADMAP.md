@@ -53,7 +53,7 @@ NaMo Forbidden Archive เป็นระบบ AI Persona สำหรับบ
 - [x] เพิ่มฟีเจอร์ History, Settings, Persona Switch — Settings + local history มีแล้ว; เพิ่ม Persona Switch (topbar selector, ส่ง `engine`, จำผ่าน localStorage)
 - [ ] เพิ่ม Voice Input/Output (Whisper + ElevenLabs)
 - [ ] สร้าง Landing Page สำหรับขาย
-- [x] เพิ่ม Age Gate / Content Warning — overlay 18+ (`web/`), ยืนยันแล้วจำผ่าน localStorage; verify ด้วย headless Chromium
+- [x] เพิ่ม Age Gate / Content Warning — overlay 21+ (`web/`), ยืนยันแล้วจำผ่าน localStorage; verify ด้วย headless Chromium
 
 **Deliverable:** เว็บแอพที่ใช้งานง่ายและดูเป็นผลิตภัณฑ์
 
@@ -70,7 +70,7 @@ NaMo Forbidden Archive เป็นระบบ AI Persona สำหรับบ
 - [ ] Security Scan (bandit, pip-audit)
 
 **กฎหมาย**
-- [ ] เขียน Terms of Service, Privacy Policy, Disclaimer (18+)
+- [ ] เขียน Terms of Service, Privacy Policy, Disclaimer (21+)
 - [ ] ระบบยืนยันอายุ (Age Verification)
 - [ ] ตรวจสอบกฎหมายที่เกี่ยวข้อง
 

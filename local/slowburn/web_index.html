@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12141a">
+<title>Slow Burn</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #12141a; color: #ece7df; font-family: "Segoe UI", "Noto Sans Thai", sans-serif; }
+  body { display: flex; flex-direction: column; min-height: 100dvh; }
+  header { padding: 12px 14px 8px; border-bottom: 1px solid #2a2e38; background: #171a22; position: sticky; top: 0; z-index: 2; }
+  h1 { font-size: 18px; margin: 0 0 4px; font-weight: 650; }
+  .meta { color: #a8a296; font-size: 13px; }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; background: #171a22; }
+  button { border: 0; border-radius: 999px; padding: 9px 12px; background: #2a3140; color: #f4efe6; font: inherit; font-size: 14px; }
+  button:disabled { opacity: .5; }
+  button.safe { background: #8d3b3b; color: white; font-weight: 700; }
+  button.primary { background: #3d5a80; }
+  #starters { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 10px; background: #171a22; }
+  #starters button { white-space: nowrap; background: #243044; }
+  #log { flex: 1; overflow-y: auto; padding: 14px 12px 8px; display: flex; flex-direction: column; gap: 10px; }
+  .bubble { max-width: 86%; padding: 10px 12px; border-radius: 16px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+  .user { align-self: flex-end; background: #34506e; border-bottom-right-radius: 4px; }
+  .assistant { align-self: flex-start; background: #242833; border-bottom-left-radius: 4px; }
+  .typing { align-self: flex-start; color: #c9c1b4; font-size: 14px; padding: 4px 8px; }
+  form { display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #171a22; border-top: 1px solid #2a2e38; }
+  textarea { flex: 1; resize: none; min-height: 46px; max-height: 140px; border-radius: 14px; border: 1px solid #343b4a; background: #0f1116; color: inherit; padding: 10px 12px; font: inherit; }
+  .err { color: #ffb4b4; padding: 0 14px 8px; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Slow Burn</h1>
+  <div class="meta" id="meta">กำลังโหลด…</div>
+</header>
+<div class="tools">
+  <button type="button" id="newStory">เริ่มเรื่องใหม่</button>
+  <button type="button" id="prae">เล่นต่อเรื่องแพร</button>
+  <button type="button" class="safe" id="safe">อภัย</button>
+  <button type="button" id="reset">รีเซ็ต</button>
+</div>
+<div id="starters"></div>
+<div id="log"></div>
+<div class="err" id="err"></div>
+<form id="form">
+  <textarea id="text" rows="1" placeholder="พิมพ์ข้อความ…"></textarea>
+  <button class="primary" type="submit">ส่ง</button>
+</form>
+<script>
+const log = document.getElementById("log");
+const meta = document.getElementById("meta");
+const err = document.getElementById("err");
+const text = document.getElementById("text");
+let busy = false;
+
+function setBusy(on, label) {
+  busy = on;
+  document.querySelectorAll("button").forEach(b => b.disabled = on);
+  const old = document.getElementById("typing");
+  if (old) old.remove();
+  if (on) {
+    const d = document.createElement("div");
+    d.id = "typing";
+    d.className = "typing";
+    d.textContent = label || "กำลังพิมพ์…";
+    log.appendChild(d);
+    log.scrollTop = log.scrollHeight;
+  }
+}
+
+function render(data) {
+  log.innerHTML = "";
+  for (const m of data.messages || []) {
+    const d = document.createElement("div");
+    d.className = "bubble " + (m.role === "user" ? "user" : "assistant");
+    d.textContent = m.text;
+    log.appendChild(d);
+  }
+  log.scrollTop = log.scrollHeight;
+  const who = data.character ? " · " + data.character : "";
+  const care = data.aftercare ? " · โหมดดูแล" : "";
+  const srv = data.server ? "โมเดลพร้อม" : "โมเดลยังไม่พร้อม";
+  meta.textContent = (data.story || "") + who + " · " + (data.turns || 0) + " เทิร์น" + care + " · " + srv;
+  const box = document.getElementById("starters");
+  box.innerHTML = "";
+  for (const s of data.starters || []) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = s.n + ") " + s.title;
+    b.onclick = () => post("/api/starter", {n: s.n});
+    box.appendChild(b);
+  }
+}
+
+async function post(url, body) {
+  if (busy) return;
+  err.textContent = "";
+  setBusy(true);
+  try {
+    const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || "ส่งไม่สำเร็จ");
+    render(data);
+  } catch (e) {
+    err.textContent = e.message || String(e);
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function load() {
+  const r = await fetch("/api/state");
+  if (!r.ok) { err.textContent = "เปิดลิงก์ที่มีรหัสเข้าใช้งานก่อน"; return; }
+  render(await r.json());
+}
+
+document.getElementById("form").onsubmit = (e) => {
+  e.preventDefault();
+  const v = text.value.trim();
+  if (!v) return;
+  text.value = "";
+  post("/api/chat", {text: v});
+};
+document.getElementById("safe").onclick = () => post("/api/chat", {text: "อภัย"});
+document.getElementById("newStory").onclick = () => post("/api/story", {action: "new"});
+document.getElementById("prae").onclick = () => post("/api/story", {action: "prae"});
+document.getElementById("reset").onclick = () => {
+  if (confirm("เริ่มเรื่องนี้ใหม่หรือไม่")) post("/api/story", {action: "reset"});
+};
+load();
+</script>
+</body>
+</html>
