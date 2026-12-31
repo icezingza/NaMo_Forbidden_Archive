@@ -101,12 +101,9 @@ def test_memory_service_requires_key(monkeypatch):
 
 
 def test_session_chat_is_single_endpoint_with_both_fields(fake_engines, client):
-    routes = [
-        r
-        for r in server.app.routes
-        if getattr(r, "path", None) == "/session/chat" and "POST" in getattr(r, "methods", set())
-    ]
-    assert len(routes) == 1
+    # Routers are included lazily by FastAPI, so count through the OpenAPI schema.
+    operations = server.app.openapi()["paths"].get("/session/chat", {})
+    assert list(operations) == ["post"]
     res = client.post("/session/chat", json={"text": "สวัสดี", "session_id": "merge"})
     assert res.status_code == 200
     data = res.json()

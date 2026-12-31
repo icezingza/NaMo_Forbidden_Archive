@@ -515,6 +515,32 @@ def enforce_aftercare(text, ch):
     return text, notes
 
 
+class _StreamUnavailable(Exception):
+    """The model server did not answer with an SSE stream."""
+
+
+def _iter_sse_deltas(resp):
+    for raw_line in resp:
+        line = raw_line.decode("utf-8", errors="replace").strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            return
+        try:
+            event = json.loads(data)
+        except ValueError:
+            continue
+        choices = event.get("choices") or []
+        if not choices:
+            continue
+        delta = (choices[0].get("delta") or {}).get("content")
+        if delta:
+            yield delta, event
+        elif choices[0].get("finish_reason"):
+            yield "", event
+
+
 class Session:
     def __init__(self, cfg, base, lore, story=None):
         self.cfg = cfg
@@ -635,6 +661,12 @@ class Session:
         return msgs, dbg, len(self.history) - len(kept)
 
     def complete(self, msgs, temperature=None):
+        sink = getattr(self, "_delta_sink", None)
+        if sink is not None and not getattr(self, "aftercare_mode", False):
+            try:
+                return self._complete_streaming(msgs, temperature, sink)
+            except _StreamUnavailable:
+                pass  # fall back to the normal non-streaming request
         smp = dict(self.cfg["sampling"])
         if temperature is not None:
             smp["temperature"] = temperature
@@ -658,6 +690,49 @@ class Session:
         if not self.last_finish_reason and int(usage.get("completion_tokens") or 0) >= limit:
             self.last_finish_reason = "length"
         return content, elapsed, usage, resp.get("timings", {})
+
+    def _complete_streaming(self, msgs, temperature, sink):
+        """Same request as complete(), but with stream=true and deltas sent to sink."""
+        smp = dict(self.cfg["sampling"])
+        if temperature is not None:
+            smp["temperature"] = temperature
+        payload = {
+            "messages": msgs,
+            "stream": True,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+        payload.update(smp)
+        t0 = time.time()
+        req = urllib.request.Request(
+            self.base + "/v1/chat/completions",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
+            method="POST",
+        )
+        resp = open_local(req, timeout=900)
+        ctype = ""
+        try:
+            ctype = str(resp.headers.get("Content-Type", "") or "")
+        except Exception:
+            ctype = ""
+        if "text/event-stream" not in ctype.lower():
+            resp.close()
+            raise _StreamUnavailable()
+        parts = []
+        finish = None
+        try:
+            for delta, event in _iter_sse_deltas(resp):
+                if delta:
+                    parts.append(delta)
+                    sink(delta)
+                choices = event.get("choices") or []
+                if choices and choices[0].get("finish_reason"):
+                    finish = choices[0].get("finish_reason")
+        finally:
+            resp.close()
+        elapsed = time.time() - t0
+        self.last_finish_reason = finish
+        return "".join(parts), elapsed, {}, {}
 
     def care_index(self):
         if self.story is not None:

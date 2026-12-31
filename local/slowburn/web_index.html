@@ -116,14 +116,70 @@ async function load() {
   render(await r.json());
 }
 
+async function streamChat(v) {
+  if (busy) return;
+  err.textContent = "";
+  setBusy(true);
+  const user = document.createElement("div");
+  user.className = "bubble user";
+  user.textContent = v;
+  log.appendChild(user);
+  const live = document.createElement("div");
+  live.className = "bubble assistant";
+  log.appendChild(live);
+  try {
+    const r = await fetch("/api/chat/stream", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text: v})});
+    if (!r.ok || !r.body) {
+      let msg = "ส่งไม่สำเร็จ";
+      try { msg = (await r.json()).error || msg; } catch (e) {}
+      throw new Error(msg);
+    }
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    let finalData = null;
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let idx;
+      while ((idx = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        let event = "message";
+        let data = "";
+        for (const line of block.split("\n")) {
+          if (line.startsWith("event:")) event = line.slice(6).trim();
+          if (line.startsWith("data:")) data += line.slice(5).trim();
+        }
+        if (!data) continue;
+        const obj = JSON.parse(data);
+        if (event === "delta") {
+          live.textContent += obj.text || "";
+          log.scrollTop = log.scrollHeight;
+        } else if (event === "done") {
+          finalData = obj;
+        } else if (event === "error") {
+          throw new Error(obj.error || "ส่งไม่สำเร็จ");
+        }
+      }
+    }
+    if (finalData) render(finalData);
+  } catch (e) {
+    err.textContent = e.message || String(e);
+  } finally {
+    setBusy(false);
+  }
+}
+
 document.getElementById("form").onsubmit = (e) => {
   e.preventDefault();
   const v = text.value.trim();
   if (!v) return;
   text.value = "";
-  post("/api/chat", {text: v});
+  streamChat(v);
 };
-document.getElementById("safe").onclick = () => post("/api/chat", {text: "อภัย"});
+document.getElementById("safe").onclick = () => streamChat("อภัย");
 document.getElementById("newStory").onclick = () => post("/api/story", {action: "new"});
 document.getElementById("prae").onclick = () => post("/api/story", {action: "prae"});
 document.getElementById("reset").onclick = () => {
