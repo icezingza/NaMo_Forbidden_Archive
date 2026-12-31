@@ -21,7 +21,8 @@ RUN groupadd -r appuser && useradd -r -g appuser appuser && chown appuser:appuse
 
 COPY --chown=appuser:appuser . .
 
-USER appuser
+# The entrypoint fixes ownership of bind-mounted data folders, then drops to appuser.
+ENTRYPOINT ["python", "/app/docker_entrypoint.py"]
 
 EXPOSE 8091
 

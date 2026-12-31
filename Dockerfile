@@ -42,8 +42,9 @@ COPY --chown=appuser:appuser core ./core
 COPY --chown=appuser:appuser adapters ./adapters
 COPY --chown=appuser:appuser . .
 
-# Switch to non-root user
-USER appuser
+# Start as root only long enough for the entrypoint to fix ownership of
+# bind-mounted data folders; it then drops to appuser before running the command.
+ENTRYPOINT ["python", "/app/docker_entrypoint.py"]
 
 # Expose port (single port as PRIMARY)
 EXPOSE 8000
