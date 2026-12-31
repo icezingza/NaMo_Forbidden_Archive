@@ -15,7 +15,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+# Run as the same non-root user as the API image so both can share /app/data.
+RUN groupadd -r appuser && useradd -r -g appuser appuser && chown appuser:appuser /app \
+    && mkdir -p /app/data && chown appuser:appuser /app/data
+
+COPY --chown=appuser:appuser . .
+
+USER appuser
 
 EXPOSE 8091
 

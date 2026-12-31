@@ -4,7 +4,7 @@
 
 set -e
 
-BACKUP_DIR="${BACKUP_DIR:-./ backups}"
+BACKUP_DIR="${BACKUP_DIR:-./backups}"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 DB_NAME="${POSTGRES_DB:-namo_sessions}"
 DB_USER="${POSTGRES_USER:-cognitive}"
