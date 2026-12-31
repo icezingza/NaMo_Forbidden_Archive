@@ -29,7 +29,7 @@ services:
       NAMO_API_KEY: "${NAMO_API_KEY:-}"
       MEMORY_API_KEY: "${MEMORY_API_KEY:-}"
       MEMORY_API_URL: "http://memory:8091/store"
-      EMOTION_API_URL: "http://emotion:8092/analyze"
+      EMOTION_API_URL: "http://emotion:8092/analyze/text"
       QDRANT_URL: "http://qdrant:6333"
       NEO4J_URI: "bolt://neo4j:7687"
       REDIS_URL: "redis://redis:6379/0"
@@ -49,6 +49,7 @@ services:
       - ./Visual_Scenes:/app/Visual_Scenes:ro
       - ./Audio_Layers:/app/Audio_Layers:ro
       - ./data:/app/data:rw
+      - ./state:/app/state:rw
     restart: unless-stopped
     networks:
       - namo-network
@@ -85,6 +86,7 @@ services:
     volumes:
       - ./core/memory:/app/core/memory:ro
       - ./data:/app/data:rw
+      - ./state:/app/state:rw
     restart: unless-stopped
     networks:
       - namo-network
@@ -108,7 +110,7 @@ services:
     environment:
       PORT: "8092"
       PYTHONUNBUFFERED: "1"
-    command: ["python", "-m", "uvicorn", "core.emotion_engine:app", "--host", "0.0.0.0", "--port", "8092"]
+    command: ["python", "-m", "flask", "--app", "emotion_fusion_engine.app", "run", "--host", "0.0.0.0", "--port", "8092"]
     restart: unless-stopped
     networks:
       - namo-network
@@ -233,7 +235,7 @@ services:
       - "127.0.0.1:7474:7474"
       - "127.0.0.1:7687:7687"
     environment:
-      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-namo-password-change-me}
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
       NEO4J_PLUGINS: '["apoc"]'
       NEO4J_dbms_memory_heap_initial__size: 512m
       NEO4J_dbms_memory_heap_max__size: 1024m

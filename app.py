@@ -42,7 +42,7 @@ logger = _setup_logging()
 load_dotenv()
 logger.info("[app.py] Setting up Environment (Mocking API endpoints if not set)...")
 os.environ.setdefault("MEMORY_API_URL", "http://localhost:8091/store")
-os.environ.setdefault("EMOTION_API_URL", "http://localhost:8092/analyze")
+os.environ.setdefault("EMOTION_API_URL", "http://localhost:8092/analyze/text")
 os.environ.setdefault("MEMORY_API_KEY", "test_key_placeholder")
 os.environ.setdefault("EMOTION_API_KEY", "test_key_placeholder")
 

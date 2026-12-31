@@ -10,7 +10,7 @@ class EmotionAdapter:
     """
 
     def __init__(self):
-        self.api_url = os.environ.get("EMOTION_API_URL", "http://localhost:8092/analyze")
+        self.api_url = os.environ.get("EMOTION_API_URL", "http://localhost:8092/analyze/text")
         print(f"[EmotionAdapter]: Initialized. API URL: {self.api_url}")
 
     def analyze_emotion(self, text: str) -> dict[str, Any]:

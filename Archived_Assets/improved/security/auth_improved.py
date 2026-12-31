@@ -17,8 +17,8 @@ logger = logging.getLogger(__name__)
 
 # ============ Configuration ============
 
-API_KEY = os.getenv("API_KEY", "default-key-change-in-production")
-JWT_SECRET = os.getenv("JWT_SECRET", "your-secret-key-here")
+API_KEY = os.getenv("API_KEY", "")
+JWT_SECRET = os.getenv("JWT_SECRET", "")
 JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 

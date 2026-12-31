@@ -47,6 +47,7 @@ def health():
     return jsonify({"status": "ok"})
 
 
+@app.post("/analyze")
 @app.post("/analyze/text")
 def analyze_text():
     payload = request.get_json(silent=True) or {}
