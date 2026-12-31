@@ -1,4 +1,5 @@
 """Optional adapter that composes the existing NaMo SlowBurnLorebook with FullPort v2."""
+
 from __future__ import annotations
 
 import inspect
@@ -29,20 +30,19 @@ def _accepted_kwargs(func: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in kwargs.items() if k in params}
 
 
-
 class CompositeRoleplayLorebook:
     def __init__(self, legacy_lorebook: Any, *, fullport: FullPortV2Lorebook | None = None) -> None:
         self.legacy = legacy_lorebook
         self.fullport = fullport or FullPortV2Lorebook()
 
     def inject_context(self, user_input: str, ai_history: str = "", **kwargs: Any) -> str:
-        blocks=[]
-        legacy_inject=getattr(self.legacy,"inject_context",None)
+        blocks = []
+        legacy_inject = getattr(self.legacy, "inject_context", None)
         if callable(legacy_inject):
-            legacy=legacy_inject(user_input, ai_history=ai_history, **kwargs)
+            legacy = legacy_inject(user_input, ai_history=ai_history, **kwargs)
             if legacy:
                 blocks.append(legacy)
-        extra=self.fullport.inject_context(user_input, ai_history=ai_history, **kwargs)
+        extra = self.fullport.inject_context(user_input, ai_history=ai_history, **kwargs)
         if extra:
             blocks.append(extra)
         return "\n\n".join(blocks)
@@ -58,7 +58,9 @@ class CompositeRoleplayLorebook:
         plan: dict[str, list[dict[str, Any]]] = {}
         if callable(legacy_func):
             plan = legacy_func(**_accepted_kwargs(legacy_func, kwargs)) or {}
-        plan = {name: [normalize_lorebook_item(item) for item in items] for name, items in plan.items()}
+        plan = {
+            name: [normalize_lorebook_item(item) for item in items] for name, items in plan.items()
+        }
         plan.setdefault("system_pre", [])
 
         user_input = kwargs.get("user_input", "")

@@ -3,6 +3,7 @@
 Thai-first, lossless-source runtime context injector built from the four original ZIP
 archives supplied by the user.  It deliberately does not depend on v1 artifacts.
 """
+
 from __future__ import annotations
 
 import json
@@ -19,6 +20,7 @@ DEFAULT_FILES = (
     "heightened_nsfw_bilingual_v2.json",
 )
 
+
 @dataclass(frozen=True, slots=True)
 class FullPortMatch:
     entry_id: str
@@ -29,6 +31,7 @@ class FullPortMatch:
     text: str
     source_uid: int | str | None
     match_score: int = 0
+
 
 class FullPortV2Lorebook:
     """Load and match FullPort v2 entries without flattening the corpora into one prompt."""
@@ -91,7 +94,11 @@ class FullPortV2Lorebook:
         # ASCII word-like keys use lexical boundaries to avoid accidental substring
         # hits (for example ``oral`` inside an unrelated longer token).
         if re.fullmatch(r"[a-z0-9_+\- ]+", normalized_key):
-            pattern = r"(?<![a-z0-9_])" + re.escape(normalized_key).replace(r"\ ", r"\s+") + r"(?![a-z0-9_])"
+            pattern = (
+                r"(?<![a-z0-9_])"
+                + re.escape(normalized_key).replace(r"\ ", r"\s+")
+                + r"(?![a-z0-9_])"
+            )
             if re.search(pattern, haystack, re.IGNORECASE) is None:
                 return 0
         elif normalized_key not in haystack:
@@ -106,12 +113,22 @@ class FullPortV2Lorebook:
 
     @staticmethod
     def _entry_name(entry: dict[str, Any]) -> str:
-        return str(entry.get("name_th") or entry.get("comment_th") or entry.get("comment_en") or entry.get("id") or "entry")
+        return str(
+            entry.get("name_th")
+            or entry.get("comment_th")
+            or entry.get("comment_en")
+            or entry.get("id")
+            or "entry"
+        )
 
     def _render_entry(self, entry: dict[str, Any]) -> str:
         thai = str(entry.get("content_th") or entry.get("thai_runtime_directive") or "").strip()
         source = str(entry.get("source_content_en") or "").strip()
-        include_source = bool(entry.get("inject_source_en_in_full_mode", entry.get("preserve_source_in_full_mode", False)))
+        include_source = bool(
+            entry.get(
+                "inject_source_en_in_full_mode", entry.get("preserve_source_in_full_mode", False)
+            )
+        )
         if self.mode == "full" and include_source and source:
             return f"{thai}\n\n[SOURCE DETAIL — preserve nuance]\n{source}" if thai else source
         return thai or source
@@ -123,59 +140,80 @@ class FullPortV2Lorebook:
         are intentionally excluded to avoid context bloat and prompt collisions.
         """
         wanted = {"story:1", "story:7", "personality:1"}
-        blocks=[]
+        blocks = []
         for entry in self.entries:
             if entry.get("id") in wanted:
-                text=self._render_entry(entry)
+                text = self._render_entry(entry)
                 if text:
                     blocks.append(f"[{self._entry_name(entry)}]\n{text}")
         return "\n\n".join(blocks)
 
-    def match_entries(self, user_input: str, *, ai_history: str = "", recent_lorebook_ids: list[str] | None = None, dynamic_max_matches: int | None = None) -> list[FullPortMatch]:
-        haystack=self._norm(f"{user_input}\n{ai_history}")
-        matches: list[FullPortMatch]=[]
+    def match_entries(
+        self,
+        user_input: str,
+        *,
+        ai_history: str = "",
+        recent_lorebook_ids: list[str] | None = None,
+        dynamic_max_matches: int | None = None,
+    ) -> list[FullPortMatch]:
+        haystack = self._norm(f"{user_input}\n{ai_history}")
+        matches: list[FullPortMatch] = []
         recent_ids = set(recent_lorebook_ids or [])
         for entry in self.entries:
-            keys=entry.get("keys_bilingual") or entry.get("keys") or []
+            keys = entry.get("keys_bilingual") or entry.get("keys") or []
             if not isinstance(keys, list):
                 continue
-            scores=[self._keyword_match_score(haystack, str(k)) for k in keys if str(k).strip()]
-            positive_scores=[score for score in scores if score > 0]
-            best_key_score=max(positive_scores, default=0)
+            scores = [self._keyword_match_score(haystack, str(k)) for k in keys if str(k).strip()]
+            positive_scores = [score for score in scores if score > 0]
+            best_key_score = max(positive_scores, default=0)
             # Multiple independent matching aliases are stronger evidence than one broad key.
-            match_score=best_key_score + min(60, max(0, len(positive_scores) - 1) * 20)
+            match_score = best_key_score + min(60, max(0, len(positive_scores) - 1) * 20)
             # Questions source entry uses a broad regex. Avoid triggering it for every message;
             # require a question marker or Thai question particle/word.
             if entry.get("id") == "story:4":
-                matched_question = bool(re.search(r"\?|ไหม\b|หรือเปล่า\b|ทำไม\b|อะไร\b|อย่างไร\b|ยังไง\b|เมื่อไหร่\b|ที่ไหน\b", user_input, re.IGNORECASE))
-                match_score = max(match_score, 80 if matched_question else 0) if matched_question else 0
+                matched_question = bool(
+                    re.search(
+                        r"\?|ไหม\b|หรือเปล่า\b|ทำไม\b|อะไร\b|อย่างไร\b|ยังไง\b|เมื่อไหร่\b|ที่ไหน\b",
+                        user_input,
+                        re.IGNORECASE,
+                    )
+                )
+                match_score = (
+                    max(match_score, 80 if matched_question else 0) if matched_question else 0
+                )
             if str(entry.get("id")) in recent_ids:
-                match_score = int(match_score * 0.4) # Penalize recently used
+                match_score = int(match_score * 0.4)  # Penalize recently used
             if match_score <= 0:
                 continue
-            text=self._render_entry(entry)
+            text = self._render_entry(entry)
             if not text:
                 continue
-            matches.append(FullPortMatch(
-                entry_id=str(entry.get("id")), category=str(entry.get("category","unknown")),
-                name_th=self._entry_name(entry), priority=int(entry.get("priority",100) or 100),
-                insertion_order=int(entry.get("insertion_order",100) or 100), text=text,
-                source_uid=entry.get("source_uid"), match_score=match_score,
-            ))
+            matches.append(
+                FullPortMatch(
+                    entry_id=str(entry.get("id")),
+                    category=str(entry.get("category", "unknown")),
+                    name_th=self._entry_name(entry),
+                    priority=int(entry.get("priority", 100) or 100),
+                    insertion_order=int(entry.get("insertion_order", 100) or 100),
+                    text=text,
+                    source_uid=entry.get("source_uid"),
+                    match_score=match_score,
+                )
+            )
 
         # If a specific phrase matched, suppress broad singleton collisions from unrelated
         # technical entries.  Otherwise preserve normal singleton behavior.
-        best_score=max((m.match_score for m in matches), default=0)
+        best_score = max((m.match_score for m in matches), default=0)
         if best_score >= 120:
-            cutoff=max(80, int(best_score * 0.55))
-            matches=[m for m in matches if m.match_score >= cutoff]
+            cutoff = max(80, int(best_score * 0.55))
+            matches = [m for m in matches if m.match_score >= cutoff]
 
         matches.sort(
-            key=lambda m:(m.match_score, m.priority, -m.insertion_order),
+            key=lambda m: (m.match_score, m.priority, -m.insertion_order),
             reverse=True,
         )
         limit = dynamic_max_matches if dynamic_max_matches is not None else self.max_matches
-        return matches[: limit]
+        return matches[:limit]
 
     def inject_context(
         self,
@@ -187,18 +225,28 @@ class FullPortV2Lorebook:
     ) -> str:
         """Compatibility-style injector; extra SlowBurnLorebook args are accepted."""
         del tension_meter, denial_counter
-        matches=self.match_entries(user_input, ai_history=ai_history)
+        matches = self.match_entries(user_input, ai_history=ai_history)
         if not matches:
             return ""
-        blocks=[f"[FULLPORT V2 | {m.category} | {m.name_th} | {m.entry_id}]\n{m.text}" for m in matches]
-        result="\n\n".join(blocks)
+        blocks = [
+            f"[FULLPORT V2 | {m.category} | {m.name_th} | {m.entry_id}]\n{m.text}" for m in matches
+        ]
+        result = "\n\n".join(blocks)
         if len(result) > self.max_context_chars:
-            result=result[: self.max_context_chars].rsplit("\n",1)[0] + "\n[TRUNCATED BY FULLPORT CONTEXT BUDGET]"
+            result = (
+                result[: self.max_context_chars].rsplit("\n", 1)[0]
+                + "\n[TRUNCATED BY FULLPORT CONTEXT BUDGET]"
+            )
         return result
 
     def status(self) -> dict[str, Any]:
-        by_category: dict[str,int]={}
+        by_category: dict[str, int] = {}
         for e in self.entries:
             cat = str(e.get("category", "unknown"))
             by_category[cat] = by_category.get(cat, 0) + 1
-        return {"mode":self.mode,"entries":len(self.entries),"categories":by_category,"data_dir":str(self.data_dir)}
+        return {
+            "mode": self.mode,
+            "entries": len(self.entries),
+            "categories": by_category,
+            "data_dir": str(self.data_dir),
+        }

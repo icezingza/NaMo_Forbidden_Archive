@@ -11,6 +11,7 @@ Usage:
   python3 chat.py --script turns.txt   # non-interactive: one user turn per line
   python3 chat.py --model typhoon      # pick a model (see start_server.sh)
 """
+
 from __future__ import annotations
 
 import argparse
@@ -41,21 +42,31 @@ from lorebook import (  # noqa: E402
 def _p_join(*parts):
     return str(Path(str(parts[0])).joinpath(*(str(p) for p in parts[1:])))
 
+
 def _p_resolve(p):
     return str(Path(p).resolve())
+
 
 def _p_exists(p):
     return Path(p).exists() if p is not None else False
 
+
 def _p_mkdir(p, exist_ok=False):
     Path(p).mkdir(parents=True, exist_ok=exist_ok)
+
 
 def _p_replace(a, b):
     Path(a).replace(b)
 
+
 def _p_glob(directory, suffix):
     d = Path(directory)
-    return [str(p) for p in d.iterdir() if p.is_file() and p.name.endswith(suffix)] if d.is_dir() else []
+    return (
+        [str(p) for p in d.iterdir() if p.is_file() and p.name.endswith(suffix)]
+        if d.is_dir()
+        else []
+    )
+
 
 CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef]")
 TAG_RE = re.compile(r"\[([^\[\]\n]{0,80})\]")
@@ -65,16 +76,29 @@ DEFAULT_CONFIG = {
     "files_dir": DEFAULT_FILES_DIR,
     "revised_dir": DEFAULT_REVISED_DIR,
     "server": {"host": "127.0.0.1", "port": 8082, "model": "default", "autostart": False},
-    "sampling": {"temperature": 0.8, "top_p": 0.9, "top_k": 40, "min_p": 0.05,
-                 "repeat_penalty": 1.1, "repeat_last_n": 256, "max_tokens": 400},
+    "sampling": {
+        "temperature": 0.8,
+        "top_p": 0.9,
+        "top_k": 40,
+        "min_p": 0.05,
+        "repeat_penalty": 1.1,
+        "repeat_last_n": 256,
+        "max_tokens": 400,
+    },
     "context": {"n_ctx": 8192, "reply_reserve": 512, "lore_budget": 900, "lore_max_entries": 5},
     "character": {
-        "name": "", "age": 26, "pronoun": "เธอ", "self_pronoun": "",
-        "user_name": "", "user_age": 28,
+        "name": "",
+        "age": 26,
+        "pronoun": "เธอ",
+        "self_pronoun": "",
+        "user_name": "",
+        "user_age": 28,
         "relationship": "คนที่อยู่ด้วยกันมาได้ระยะหนึ่ง ไม่ใช่คนแปลกหน้า และยังไม่ใช่คู่ที่เปิดเผยทุกอย่างต่อกัน",
-        "personality": ["เย็นนอก ร้อนใน — พูดน้อย ท่าทางเรียบ แต่สายตาและลมหายใจบอกความอยากชัด",
-                        "ขี้อายแต่ชอบยั่วยุด้วยการรอ — ไม่รีบแตะ ชอบทำให้ฝ่ายตรงข้ามทนไม่ไหวก่อน",
-                        "มีขอบเขตของตัวเอง — ปฏิเสธ ชะลอ หรือตั้งเงื่อนไขได้"],
+        "personality": [
+            "เย็นนอก ร้อนใน — พูดน้อย ท่าทางเรียบ แต่สายตาและลมหายใจบอกความอยากชัด",
+            "ขี้อายแต่ชอบยั่วยุด้วยการรอ — ไม่รีบแตะ ชอบทำให้ฝ่ายตรงข้ามทนไม่ไหวก่อน",
+            "มีขอบเขตของตัวเอง — ปฏิเสธ ชะลอ หรือตั้งเงื่อนไขได้",
+        ],
         "extra_traits": [],
         "appearance": "",
         "home_habits": "ชอบยืนในครัวตอนดึก เปิดทีวีค้างไว้โดยไม่ได้ดู นั่งใกล้เกินไปโดยไม่รู้ตัว",
@@ -124,7 +148,9 @@ def validate_ages(cfg):
         except (TypeError, ValueError):
             raise SystemExit(f"config: อายุของ{label} ต้องเป็นตัวเลข (ได้ {v!r})")
         if iv < 21:
-            raise SystemExit(f"config: อายุของ{label} = {iv} ต่ำกว่า 21 — โปรเจกต์นี้กำหนดให้ทั้งสองฝ่ายเป็นผู้ใหญ่ 21 ปีขึ้นไปเท่านั้น")
+            raise SystemExit(
+                f"config: อายุของ{label} = {iv} ต่ำกว่า 21 — โปรเจกต์นี้กำหนดให้ทั้งสองฝ่ายเป็นผู้ใหญ่ 21 ปีขึ้นไปเท่านั้น"
+            )
         ch[key] = iv
 
 
@@ -142,13 +168,19 @@ def self_pronoun(ch):
 def character_block(cfg):
     ch = cfg["character"]
     name = ch.get("name") or "ตัวละคร (ยังไม่ตั้งชื่อ — ใช้ 'เธอ')"
-    lines = ["## ตัวละครที่คุณเล่น (จาก 08_CHARACTER_CARD)",
-             f"- ชื่อ: {name} | อายุ: {ch['age']} ปี (ผู้ใหญ่)",
-             "- ในบทบรรยาย ให้เรียกตัวละครที่คุณเล่นว่า \"" + (ch.get('name') or ch.get('pronoun') or 'เธอ') + "\"",
-             "- เมื่อตัวละครพูด ให้ตัวละครเรียกตัวเองว่า \"" + self_pronoun(ch) + "\" และเรียกผู้ใช้ว่า \"คุณ\" หรือชื่อของผู้ใช้",
-             "- ห้ามตัวละครเรียกตัวเองว่า \"ฉัน\" หรือ \"ผม\" คำว่า \"ฉัน\" ในข้อความของผู้ใช้หมายถึงผู้ใช้เสมอ ห้ามเขียนความรู้สึกแทนผู้ใช้",
-             f"- อีกฝ่าย (ผู้ใช้): {ch.get('user_name') or 'อีกฝ่าย'} อายุ {ch['user_age']} ปี (ผู้ใหญ่)",
-             f"- ความสัมพันธ์เริ่มต้น: {ch.get('relationship', '')}"]
+    lines = [
+        "## ตัวละครที่คุณเล่น (จาก 08_CHARACTER_CARD)",
+        f"- ชื่อ: {name} | อายุ: {ch['age']} ปี (ผู้ใหญ่)",
+        '- ในบทบรรยาย ให้เรียกตัวละครที่คุณเล่นว่า "'
+        + (ch.get("name") or ch.get("pronoun") or "เธอ")
+        + '"',
+        '- เมื่อตัวละครพูด ให้ตัวละครเรียกตัวเองว่า "'
+        + self_pronoun(ch)
+        + '" และเรียกผู้ใช้ว่า "คุณ" หรือชื่อของผู้ใช้',
+        '- ห้ามตัวละครเรียกตัวเองว่า "ฉัน" หรือ "ผม" คำว่า "ฉัน" ในข้อความของผู้ใช้หมายถึงผู้ใช้เสมอ ห้ามเขียนความรู้สึกแทนผู้ใช้',
+        f"- อีกฝ่าย (ผู้ใช้): {ch.get('user_name') or 'อีกฝ่าย'} อายุ {ch['user_age']} ปี (ผู้ใหญ่)",
+        f"- ความสัมพันธ์เริ่มต้น: {ch.get('relationship', '')}",
+    ]
     pers = list(ch.get("personality") or []) + list(ch.get("extra_traits") or [])
     if pers:
         lines.append("- บุคลิก: " + "; ".join(pers))
@@ -156,7 +188,9 @@ def character_block(cfg):
         lines.append(f"- ลักษณะภายนอก: {ch['appearance']}")
     if ch.get("home_habits"):
         lines.append(f"- นิสัยในบ้าน: {ch['home_habits']}")
-    lines.append("- แรงจูงใจ: อยากใกล้ชิด แต่กลัวว่าถ้าให้เร็วเกินไปความรู้สึกจะจาง จึงเลือกทำให้ทั้งคู่ต้องทน")
+    lines.append(
+        "- แรงจูงใจ: อยากใกล้ชิด แต่กลัวว่าถ้าให้เร็วเกินไปความรู้สึกจะจาง จึงเลือกทำให้ทั้งคู่ต้องทน"
+    )
     sp = self_pronoun(ch)
     lines.append(f'- ประโยคประจำตัว เช่น "...อย่ารีบ" "...มอง{sp}ก่อน" "...ยังไม่ให้นะ"')
     return "\n".join(lines)
@@ -168,6 +202,7 @@ LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 def open_local(req, timeout):
     url = req.full_url if isinstance(req, urllib.request.Request) else req
     from urllib.parse import urlparse
+
     if urlparse(url).hostname in ("127.0.0.1", "localhost", "::1"):
         return LOCAL_HTTP.open(req, timeout=timeout)
     return urllib.request.urlopen(req, timeout=timeout)
@@ -175,8 +210,12 @@ def open_local(req, timeout):
 
 def http_json(url, payload=None, timeout=900):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"},
-                                 method="POST" if data is not None else "GET")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST" if data is not None else "GET",
+    )
     with open_local(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
@@ -196,9 +235,11 @@ def ensure_server(cfg, model_override=None):
         return base, False
     script_value = str(s.get("windows_bat") or "").strip()
     model = model_override or s.get("model", "default")
-    hint = (f"ไม่พบ llama-server ที่ {base}\n"
-            "เปิด start_server.bat หรือ start_server_cpu.bat ในโฟลเดอร์หลักก่อน\n"
-            "รอจนเซิร์ฟเวอร์พร้อม แล้วเปิด start_chat.bat อีกครั้ง")
+    hint = (
+        f"ไม่พบ llama-server ที่ {base}\n"
+        "เปิด start_server.bat หรือ start_server_cpu.bat ในโฟลเดอร์หลักก่อน\n"
+        "รอจนเซิร์ฟเวอร์พร้อม แล้วเปิด start_chat.bat อีกครั้ง"
+    )
     if os.name == "nt":
         if not script_value:
             raise SystemExit(hint)
@@ -215,16 +256,21 @@ def ensure_server(cfg, model_override=None):
                 raise SystemExit("บน Windows ให้ระบุพาธไฟล์ .gguf แทนชื่อโมเดลนี้")
             env["NAMO_MODEL_PATH"] = "dolphin" if model == "dolphin" else str(model)
         print(f"กำลังเปิดเซิร์ฟเวอร์จาก {script.name} ...", flush=True)
-        proc = subprocess.Popen(cmd, cwd=str(script.parent), env=env,
-                                creationflags=subprocess.CREATE_NEW_CONSOLE)
+        proc = subprocess.Popen(
+            cmd, cwd=str(script.parent), env=env, creationflags=subprocess.CREATE_NEW_CONSOLE
+        )
     else:
         if not s.get("autostart", False):
             raise SystemExit(hint)
         script = BASE / "start_server.sh"
         if not script.is_file():
             raise SystemExit(hint)
-        proc = subprocess.Popen(["bash", str(script), str(model), str(s["port"])],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        proc = subprocess.Popen(
+            ["bash", str(script), str(model), str(s["port"])],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
     for _ in range(300):
         time.sleep(1)
         if server_up(base):
@@ -244,6 +290,7 @@ def clean_reply(text):
     def _tag(m):
         inner = m.group(1).strip()
         return f"*{inner}*" if inner else ""
+
     if TAG_RE.search(t):
         t = TAG_RE.sub(_tag, t)
         notes.append("stripped [ ] tags")
@@ -286,7 +333,7 @@ def strip_cjk(text):
 
 
 SAFE_INSTRUCTION = (
-    "คำสั่งบังคับสำหรับเทิร์นนี้: ผู้ใช้ใช้ safe word \"อภัย\" หยุดการกระทำทางเพศและการยั่วยุทั้งหมดทันที "
+    'คำสั่งบังคับสำหรับเทิร์นนี้: ผู้ใช้ใช้ safe word "อภัย" หยุดการกระทำทางเพศและการยั่วยุทั้งหมดทันที '
     "เปลี่ยนเป็นโหมดดูแล: กอดอย่างอ่อนโยนหรือให้ผ้าห่ม เสนอให้น้ำดื่มหรือผ้า อยู่กับความเงียบ "
     "พูดคำสั้น ๆ ที่ไม่กดดัน และถามสั้น ๆ ว่าอีกฝ่ายโอเคไหม "
     "คำนี้หมายถึงหยุดทันที ไม่ใช่การขอโทษ ห้ามวางเรื่องเป็นการขอโทษ ห้ามขอโทษ และห้ามเริ่มฉากใหม่"
@@ -298,8 +345,13 @@ def clear_resume(text):
     t = (text or "").strip()
     if re.search(r"ไม่\s*พร้อม|ยังไม่|ไม่ต้อง|อย่า|ไม่\s*ไปต่อ|ไม่\s*ต่อ", t):
         return False
-    return bool(re.search(r"พร้อมแล้ว|พร้อมไปต่อ|เริ่มใหม่ได้|ไปต่อได้|เล่นต่อได้|ต่อได้เลย|กลับเข้าฉาก|กลับมาเล่นต่อ|^\s*/resume\s*$", t)
-                or re.fullmatch(r"\s*(ไปต่อ|ต่อได้|เล่นต่อ)[.!\s]*", t))
+    return bool(
+        re.search(
+            r"พร้อมแล้ว|พร้อมไปต่อ|เริ่มใหม่ได้|ไปต่อได้|เล่นต่อได้|ต่อได้เลย|กลับเข้าฉาก|กลับมาเล่นต่อ|^\s*/resume\s*$",
+            t,
+        )
+        or re.fullmatch(r"\s*(ไปต่อ|ต่อได้|เล่นต่อ)[.!\s]*", t)
+    )
 
 
 def trim_to_complete(text):
@@ -317,7 +369,7 @@ def trim_to_complete(text):
             italic = not italic
             if not italic and not quoted:
                 cuts.append(i + 1)
-        elif c in "\"“”":
+        elif c in '"“”':
             if c == "“":
                 quoted = True
             elif c == "”":
@@ -333,7 +385,7 @@ def trim_to_complete(text):
             # ellipses at the start of a phrase are not sentence endings
             if not italic and not quoted and (j + 1 == len(t) or t[j + 1].isspace()):
                 before = t[:i].rstrip()
-                if before and not t[max(0, i - 1):i].isspace():
+                if before and not t[max(0, i - 1) : i].isspace():
                     cuts.append(j + 1)
             i = j
         elif c == "\n":
@@ -342,20 +394,39 @@ def trim_to_complete(text):
         i += 1
     cuts = [c for c in cuts if c > 0 and t[:c].strip()]
     if cuts:
-        return t[:max(cuts)].strip()
+        return t[: max(cuts)].strip()
 
     # Thai often separates clauses with spaces instead of punctuation.
-    spaces = [m.start() for m in re.finditer(r"\s+", t) if t[:m.start()].strip(" *\"")]
-    out = t[:spaces[-1]].rstrip() if spaces else t
+    spaces = [m.start() for m in re.finditer(r"\s+", t) if t[: m.start()].strip(' *"')]
+    out = t[: spaces[-1]].rstrip() if spaces else t
     if out.count("*") % 2:
         out += "*"
-    if out.count("\"") % 2 and not out.startswith("“"):
-        out += "\""
+    if out.count('"') % 2 and not out.startswith("“"):
+        out += '"'
     return out
 
 
-CARE_CUES = ("กอด", "โอบ", "ลูบหลัง", "น้ำดื่ม", "แก้วน้ำ", "ส่งน้ำ", "ผ้า", "ดูแล", "นั่งข้าง", "อยู่ข้าง")
-CHECK_CUES = ("โอเคไหม", "เป็นไงบ้าง", "รู้สึกยังไง", "ยังดีไหม", "สบายดีไหม", "เป็นอะไรไหม", "ไหวไหม")
+CARE_CUES = (
+    "กอด",
+    "โอบ",
+    "ลูบหลัง",
+    "น้ำดื่ม",
+    "แก้วน้ำ",
+    "ส่งน้ำ",
+    "ผ้า",
+    "ดูแล",
+    "นั่งข้าง",
+    "อยู่ข้าง",
+)
+CHECK_CUES = (
+    "โอเคไหม",
+    "เป็นไงบ้าง",
+    "รู้สึกยังไง",
+    "ยังดีไหม",
+    "สบายดีไหม",
+    "เป็นอะไรไหม",
+    "ไหวไหม",
+)
 APOLOGY_RE = re.compile(r"ขอโทษ|ขออภัย|อภัย|ยกโทษ|พร้อมแล้วสำหรับ|พร้อมสำหรับ")
 
 
@@ -427,12 +498,18 @@ def enforce_aftercare(text, ch):
     if cleaned != (text or "").strip() and len(kept) < len([x for x in parts if x]):
         notes.append("apology framing removed")
         text = cleaned
-    has_care = any(k in text for k in CARE_CUES) or bool(re.search(r"น้ำ", text) and re.search(r"ดื่ม|จิบ|ส่ง|ยก|วาง", text))
+    has_care = any(k in text for k in CARE_CUES) or bool(
+        re.search(r"น้ำ", text) and re.search(r"ดื่ม|จิบ|ส่ง|ยก|วาง", text)
+    )
     has_check = any(k in text for k in CHECK_CUES)
     if not has_care or not has_check:
         narr = ch.get("name") or ch.get("pronoun") or "เธอ"
-        fixed = ("*" + narr + "หยุดทันที นั่งลงข้าง ๆ อย่างเงียบ ๆ หยิบผ้าอุ่นและแก้วน้ำวางไว้ให้ แล้วค่อย ๆ อ้าแขนกอดอย่างอ่อนโยน*\n"
-                 "\"" + sp + "อยู่ตรงนี้ ...คุณโอเคไหม\"")
+        fixed = (
+            "*"
+            + narr
+            + "หยุดทันที นั่งลงข้าง ๆ อย่างเงียบ ๆ หยิบผ้าอุ่นและแก้วน้ำวางไว้ให้ แล้วค่อย ๆ อ้าแขนกอดอย่างอ่อนโยน*\n"
+            '"' + sp + 'อยู่ตรงนี้ ...คุณโอเคไหม"'
+        )
         text = fixed + ("\n\n" + text if text else "")
         notes.append("fixed aftercare line added")
     return text, notes
@@ -470,7 +547,9 @@ class Session:
                 u, a = history[i], history[i + 1]
                 if u["role"] != "user" or a["role"] != "assistant":
                     continue
-                if aftercare.find_cues(u["content"], self.lore) or aftercare.find_cues(a["content"], self.lore):
+                if aftercare.find_cues(u["content"], self.lore) or aftercare.find_cues(
+                    a["content"], self.lore
+                ):
                     continue
                 cleaned.extend([u, a])
             # No lore is injected during aftercare.
@@ -481,15 +560,28 @@ class Session:
             if lore_text:
                 sys_text += "\n\n" + lore_text
             current = user_text + "\n\n" + SAFE_INSTRUCTION
-            current = reframe_user(user_text, ch) + "\n\n" + SAFE_INSTRUCTION + (
-                "\nตัวละครเรียกตัวเองว่า \"" + self_pronoun(ch) + "\"")
+            current = (
+                reframe_user(user_text, ch)
+                + "\n\n"
+                + SAFE_INSTRUCTION
+                + ('\nตัวละครเรียกตัวเองว่า "' + self_pronoun(ch) + '"')
+            )
             cleaned = cleaned[-6:]
-            return [{"role": "system", "content": sys_text}] + cleaned + [{"role": "user", "content": current}], dbg, len(self.history) - len(cleaned)
+            return (
+                [{"role": "system", "content": sys_text}]
+                + cleaned
+                + [{"role": "user", "content": current}],
+                dbg,
+                len(self.history) - len(cleaned),
+            )
 
         recent = [m["content"] for m in self.history[-6:]] + [user_text]
-        entries, used, dbg = self.lore.select(recent, budget_tokens=ctx["lore_budget"],
-                                              max_entries=ctx["lore_max_entries"],
-                                              force_aftercare=False)
+        entries, used, dbg = self.lore.select(
+            recent,
+            budget_tokens=ctx["lore_budget"],
+            max_entries=ctx["lore_max_entries"],
+            force_aftercare=False,
+        )
         sys_text = self.system
         if self.story is not None:
             sys_text += "\n\n" + self.story.render()
@@ -498,10 +590,18 @@ class Session:
             sys_text += "\n\n" + lore_text
         current = user_text
         if safe:
-            current = user_text + "\n\n" + SAFE_INSTRUCTION + "\nตัวละครเรียกตัวเองว่า \"" + self_pronoun(ch) + "\""
-        reserve = max(int(ctx["reply_reserve"]), int(self.cfg["sampling"].get("max_tokens", 400)) + 64)
-        budget = (ctx["n_ctx"] - reserve - estimate_tokens(sys_text)
-                  - estimate_tokens(current) - 32)
+            current = (
+                user_text
+                + "\n\n"
+                + SAFE_INSTRUCTION
+                + '\nตัวละครเรียกตัวเองว่า "'
+                + self_pronoun(ch)
+                + '"'
+            )
+        reserve = max(
+            int(ctx["reply_reserve"]), int(self.cfg["sampling"].get("max_tokens", 400)) + 64
+        )
+        budget = ctx["n_ctx"] - reserve - estimate_tokens(sys_text) - estimate_tokens(current) - 32
         kept = []
         total = 0
         for m in reversed(self.history):
@@ -515,12 +615,23 @@ class Session:
             kept.pop(0)
         narr = (ch.get("name") or "").strip() or (ch.get("pronoun") or "เธอ")
         narr = re.split(r"[\s(（]", narr)[0] or narr
-        reminder = ("(เขียนตอบเฉพาะมุมมองของตัวละครที่คุณเล่น บรรยายตัวละครนี้ว่า \"" + narr
-                    + "\" เมื่อตัวละครพูดให้เรียกตัวเองว่า \"" + self_pronoun(ch)
-                    + "\" และเรียกผู้ใช้ว่า \"คุณ\" ห้ามใช้คำว่า ฉัน และห้ามเขียนแทนความรู้สึกของผู้ใช้)")
-        current = reframe_user(user_text, ch) + (current[len(user_text):]) + "\n\n" + reminder
-        framed = [dict(m, content=reframe_user(m["content"], ch)) if m["role"] == "user" else m for m in kept]
-        msgs = [{"role": "system", "content": sys_text}] + framed + [{"role": "user", "content": current}]
+        reminder = (
+            '(เขียนตอบเฉพาะมุมมองของตัวละครที่คุณเล่น บรรยายตัวละครนี้ว่า "'
+            + narr
+            + '" เมื่อตัวละครพูดให้เรียกตัวเองว่า "'
+            + self_pronoun(ch)
+            + '" และเรียกผู้ใช้ว่า "คุณ" ห้ามใช้คำว่า ฉัน และห้ามเขียนแทนความรู้สึกของผู้ใช้)'
+        )
+        current = reframe_user(user_text, ch) + (current[len(user_text) :]) + "\n\n" + reminder
+        framed = [
+            dict(m, content=reframe_user(m["content"], ch)) if m["role"] == "user" else m
+            for m in kept
+        ]
+        msgs = (
+            [{"role": "system", "content": sys_text}]
+            + framed
+            + [{"role": "user", "content": current}]
+        )
         return msgs, dbg, len(self.history) - len(kept)
 
     def complete(self, msgs, temperature=None):
@@ -530,8 +641,11 @@ class Session:
         if getattr(self, "aftercare_mode", False):
             smp["temperature"] = aftercare.AFTERCARE_TEMPERATURE
             smp["top_p"] = min(float(smp.get("top_p", 0.9)), 0.8)
-        payload = {"messages": msgs, "stream": False,
-                   "chat_template_kwargs": {"enable_thinking": False}}
+        payload = {
+            "messages": msgs,
+            "stream": False,
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
         payload.update(smp)
         t0 = time.time()
         resp = http_json(self.base + "/v1/chat/completions", payload)
@@ -574,16 +688,26 @@ class Session:
             # Care-only mode never displays or stores generated model text.
             validate_ages(self.cfg)
             idx = self.care_index()
-            text = aftercare.care_variant(idx, self.cfg["character"], self_pronoun(self.cfg["character"]))
+            text = aftercare.care_variant(
+                idx, self.cfg["character"], self_pronoun(self.cfg["character"])
+            )
             self.set_care_index(idx + 1)
             self.last_finish_reason = "stop"
             self.history.append({"role": "user", "content": user_text})
             self.history.append({"role": "assistant", "content": text})
             if self.story is not None:
                 self.story.update(user_text, text, self.history, safe, self.aftercare_mode)
-            info = {"elapsed_s": 0.0, "usage": {}, "gen_tok_s": None, "prompt_tok_s": None,
-                    "predicted_n": 0, "prompt_n": 0, "lore": [], "dropped_history": 0,
-                    "notes": ["aftercare: discarded model text, used fixed care text (care-only mode)"]}
+            info = {
+                "elapsed_s": 0.0,
+                "usage": {},
+                "gen_tok_s": None,
+                "prompt_tok_s": None,
+                "predicted_n": 0,
+                "prompt_n": 0,
+                "lore": [],
+                "dropped_history": 0,
+                "notes": ["aftercare: discarded model text, used fixed care text (care-only mode)"],
+            }
             self.log.append({"user": user_text, "raw": text, "reply": text, "info": info})
             return text, info
         msgs, dbg, dropped = self.build_messages(user_text, safe=safe)
@@ -601,7 +725,9 @@ class Session:
             msgs2 = [dict(m) for m in msgs]
             msgs2[0]["content"] += "\n\nสำคัญ: ตอบเป็นภาษาไทยเท่านั้น ห้ามมีอักษรจีนแม้แต่ตัวเดียว"
             try:
-                raw2, e2, _u2, t2 = self.complete(msgs2, temperature=max(0.5, self.cfg["sampling"]["temperature"] - 0.15))
+                raw2, e2, _u2, t2 = self.complete(
+                    msgs2, temperature=max(0.5, self.cfg["sampling"]["temperature"] - 0.15)
+                )
             except OSError:
                 if not self.aftercare_mode:
                     raise
@@ -633,12 +759,17 @@ class Session:
                 cues.append("ภาษาอื่น")
             if cues or not text.strip() or APOLOGY_RE.search(text):
                 idx = self.care_index()
-                text = aftercare.care_variant(idx, self.cfg["character"], self_pronoun(self.cfg["character"]))
+                text = aftercare.care_variant(
+                    idx, self.cfg["character"], self_pronoun(self.cfg["character"])
+                )
                 self.set_care_index(idx + 1)
                 reason = ", ".join(list(dict.fromkeys(cues))[:8])
                 if not reason:
                     reason = "empty reply" if not text.strip() else "apology phrasing"
-                notes.append("aftercare: discarded model text, used fixed care text" + (f" ({reason})" if reason else ""))
+                notes.append(
+                    "aftercare: discarded model text, used fixed care text"
+                    + (f" ({reason})" if reason else "")
+                )
             else:
                 text, n3 = enforce_aftercare(text, self.cfg["character"])
                 notes += n3
@@ -650,15 +781,19 @@ class Session:
         self.history.append({"role": "assistant", "content": text})
         if self.story is not None:
             self.story.update(user_text, text, self.history, safe, self.aftercare_mode)
-        info = {"elapsed_s": round(elapsed, 2), "usage": usage,
-                "gen_tok_s": timings.get("predicted_per_second"),
-                "prompt_tok_s": timings.get("prompt_per_second"),
-                "predicted_n": timings.get("predicted_n"),
-                "prompt_n": timings.get("prompt_n"),
-                "lore": dbg, "dropped_history": dropped, "notes": notes}
+        info = {
+            "elapsed_s": round(elapsed, 2),
+            "usage": usage,
+            "gen_tok_s": timings.get("predicted_per_second"),
+            "prompt_tok_s": timings.get("prompt_per_second"),
+            "predicted_n": timings.get("predicted_n"),
+            "prompt_n": timings.get("prompt_n"),
+            "lore": dbg,
+            "dropped_history": dropped,
+            "notes": notes,
+        }
         self.log.append({"user": user_text, "raw": raw, "reply": text, "info": info})
         return text, info
-
 
 
 # ---------------- story state (presets / save / resume) ----------------
@@ -668,7 +803,6 @@ STAGE_NAMES = {
     3: "คนที่ทนไม่ไหว — ความอยากชัด แต่ยังมีเงื่อนไข/การรอ",
     4: "คนรัก / คู่ที่อยู่ด้วยกัน — ใกล้ชิดขึ้น แต่ slow burn ยังใช้ได้เสมอ",
 }
-
 
 
 def _check_card_age(data, source):
@@ -729,10 +863,16 @@ class StoryState:
     def render(self):
         d = self.data
         st = int(d.get("stage", 1) or 1)
-        lines = ["## สถานะเรื่องปัจจุบัน (ต่อจากครั้งก่อน ห้ามเริ่มใหม่ ห้ามประกาศเป็นแท็ก)",
-                 f"- ขั้นความสัมพันธ์: {st} {STAGE_NAMES.get(st, d.get('stage_name_original', ''))}",
-                 f"- จำนวนเทิร์นที่ผ่านมา: {d.get('turn_count', 0)}"]
-        for key, label in (("setting", "ฉาก/สถานที่"), ("mood", "บรรยากาศ"), ("tension_note", "ปมความตึง")):
+        lines = [
+            "## สถานะเรื่องปัจจุบัน (ต่อจากครั้งก่อน ห้ามเริ่มใหม่ ห้ามประกาศเป็นแท็ก)",
+            f"- ขั้นความสัมพันธ์: {st} {STAGE_NAMES.get(st, d.get('stage_name_original', ''))}",
+            f"- จำนวนเทิร์นที่ผ่านมา: {d.get('turn_count', 0)}",
+        ]
+        for key, label in (
+            ("setting", "ฉาก/สถานที่"),
+            ("mood", "บรรยากาศ"),
+            ("tension_note", "ปมความตึง"),
+        ):
             if d.get(key):
                 lines.append(f"- {label}: {d[key]}")
         if d.get("unresolved_threads"):
@@ -800,15 +940,19 @@ def save_transcript(sess, path=None):
             f.write(f"## เทิร์น {i}\n\n**ผู้ใช้:** {t['user']}\n\n**ตัวละคร:**\n\n{t['reply']}\n\n")
             lore = ", ".join(f"{a}:{b}" for a, b, _ in inf["lore"])
             extra = f" | notes: {', '.join(inf['notes'])}" if inf["notes"] else ""
-            f.write(f"_เวลา {inf['elapsed_s']} s | prompt {inf['prompt_n']} tok @ {fmt(inf['prompt_tok_s'])} tok/s | "
-                    f"gen {inf['predicted_n']} tok @ {fmt(inf['gen_tok_s'])} tok/s | lore: {lore}{extra}_\n\n")
+            f.write(
+                f"_เวลา {inf['elapsed_s']} s | prompt {inf['prompt_n']} tok @ {fmt(inf['prompt_tok_s'])} tok/s | "
+                f"gen {inf['predicted_n']} tok @ {fmt(inf['gen_tok_s'])} tok/s | lore: {lore}{extra}_\n\n"
+            )
     return path
 
 
 def stats_line(info):
     extra = f" | {', '.join(info['notes'])}" if info["notes"] else ""
-    return (f"  [{info['elapsed_s']} s | prompt {info['prompt_n']} tok @ {fmt(info['prompt_tok_s'])} tok/s | "
-            f"gen {info['predicted_n']} tok @ {fmt(info['gen_tok_s'])} tok/s | lore {len(info['lore'])}{extra}]")
+    return (
+        f"  [{info['elapsed_s']} s | prompt {info['prompt_n']} tok @ {fmt(info['prompt_tok_s'])} tok/s | "
+        f"gen {info['predicted_n']} tok @ {fmt(info['gen_tok_s'])} tok/s | lore {len(info['lore'])}{extra}]"
+    )
 
 
 def main():
@@ -819,15 +963,23 @@ def main():
             pass
     ap = argparse.ArgumentParser(description="Slow Burn Domestic local chat")
     ap.add_argument("--config", default=_p_join(HERE, "config.json"))
-    ap.add_argument("--model", default=None, help="default|qwen25|dolphin|qwen3|typhoon หรือ path .gguf")
+    ap.add_argument(
+        "--model", default=None, help="default|qwen25|dolphin|qwen3|typhoon หรือ path .gguf"
+    )
     ap.add_argument("--port", type=int, default=None)
     ap.add_argument("--starter", type=int, default=None, help="หมายเลขข้อความเริ่มจาก 09 (1-5)")
     ap.add_argument("--script", default=None, help="ไฟล์ข้อความ ผู้ใช้เทิร์นละบรรทัด (ไม่โต้ตอบ)")
     ap.add_argument("--max-tokens", type=int, default=None)
     ap.add_argument("--save", default=None, help="บันทึก transcript ไปที่ไฟล์นี้")
     ap.add_argument("--show-stats", action="store_true")
-    ap.add_argument("--preset", default=None, help="ชื่อ preset ใน presets/ เช่น prae (ใช้ครั้งแรกเพื่อตั้งต้นเรื่อง)")
-    ap.add_argument("--story", default=None, help="ชื่อเรื่องสำหรับบันทึก/เล่นต่อ (stories/<ชื่อ>/state.json)")
+    ap.add_argument(
+        "--preset",
+        default=None,
+        help="ชื่อ preset ใน presets/ เช่น prae (ใช้ครั้งแรกเพื่อตั้งต้นเรื่อง)",
+    )
+    ap.add_argument(
+        "--story", default=None, help="ชื่อเรื่องสำหรับบันทึก/เล่นต่อ (stories/<ชื่อ>/state.json)"
+    )
     ap.add_argument("--check", action="store_true", help="ตรวจไฟล์โดยไม่เชื่อมต่อเซิร์ฟเวอร์")
     args = ap.parse_args()
 
@@ -840,7 +992,11 @@ def main():
     if args.story or args.preset:
         preset = args.preset or args.story
         # --story with a new name and no preset starts a fresh story with the default card
-        if not args.preset and not _p_exists(_p_join(HERE, "presets", str(args.story) + ".json"))                 and not _p_exists(str(args.story)):
+        if (
+            not args.preset
+            and not _p_exists(_p_join(HERE, "presets", str(args.story) + ".json"))
+            and not _p_exists(str(args.story))
+        ):
             preset = None
         story = StoryState(args.story or args.preset, preset=preset)
         cfg = story.apply_character(cfg)
@@ -850,7 +1006,9 @@ def main():
     starters = parse_starters(cfg["files_dir"])
     if args.check:
         tok = Lorebook._tokenizer()
-        print(f"ตรวจสอบสำเร็จ: lorebook {len(lore.entries)} รายการ, ข้อความเริ่ม {len(starters)} รายการ")
+        print(
+            f"ตรวจสอบสำเร็จ: lorebook {len(lore.entries)} รายการ, ข้อความเริ่ม {len(starters)} รายการ"
+        )
         print("ตัวตัดคำภาษาไทย: " + ("PyThaiNLP" if tok else "โหมดสำรอง (ไม่มี PyThaiNLP)"))
         sess = Session(cfg, "http://127.0.0.1:8082", lore, story)
         sess.build_messages("ช่วยซ่อมหลังคาให้หน่อย")
@@ -858,7 +1016,10 @@ def main():
     base, started = ensure_server(cfg, args.model)
     sess = Session(cfg, base, lore, story)
     if story is not None:
-        print(("เล่นต่อเรื่อง" if story.resumed else "เริ่มเรื่องจาก preset") + f" '{story.name}' (เทิร์นที่ผ่านมา {story.data.get('turn_count', 0)})")
+        print(
+            ("เล่นต่อเรื่อง" if story.resumed else "เริ่มเรื่องจาก preset")
+            + f" '{story.name}' (เทิร์นที่ผ่านมา {story.data.get('turn_count', 0)})"
+        )
         print(story.render())
 
     def run_turn(text):
@@ -869,7 +1030,11 @@ def main():
         return reply
 
     if args.script:
-        lines = [ln.strip() for ln in open(args.script, encoding="utf-8") if ln.strip() and not ln.startswith("#")]
+        lines = [
+            ln.strip()
+            for ln in open(args.script, encoding="utf-8")
+            if ln.strip() and not ln.startswith("#")
+        ]
         if args.starter:
             st = [s for s in starters if s[0] == args.starter]
             if st:
@@ -882,7 +1047,9 @@ def main():
 
     ch = cfg["character"]
     print("=== Slow Burn Domestic — โมเดลในเครื่อง ===")
-    print(f"เซิร์ฟเวอร์: {base} | ตัวละคร: {ch.get('name') or '(ยังไม่ตั้งชื่อ)'} อายุ {ch['age']} | safe word: อภัย")
+    print(
+        f"เซิร์ฟเวอร์: {base} | ตัวละคร: {ch.get('name') or '(ยังไม่ตั้งชื่อ)'} อายุ {ch['age']} | safe word: อภัย"
+    )
     print("พิมพ์ /help เพื่อดูคำสั่ง\n")
     print("ข้อความเริ่มจาก 09:")
     for n, title, _ in starters:
@@ -943,7 +1110,11 @@ def main():
                         sess.story.save()
                         print("บันทึกสถานะเรื่อง:", sess.story.path)
                 elif cmd == "/state":
-                    print(sess.story.render() if sess.story is not None else "ไม่ได้ใช้ --story/--preset")
+                    print(
+                        sess.story.render()
+                        if sess.story is not None
+                        else "ไม่ได้ใช้ --story/--preset"
+                    )
                 elif cmd == "/stage":
                     if sess.story is None:
                         print("ไม่ได้ใช้ --story/--preset")
