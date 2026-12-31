@@ -66,6 +66,12 @@ class CosmicDesireAnalyzer:
 
 def load_character(character_file: str) -> dict[str, Any]:
     print(f"[DarkNaMoSystem]: Loading character '{character_file}'...")
+    from pathlib import Path as _Path
+
+    from core.character_age import check_card_file
+
+    if character_file and _Path(character_file).is_file():
+        check_card_file(character_file)
     return {"name": "NaMo Deep Darkness", "default_intensity": 5}
 
 

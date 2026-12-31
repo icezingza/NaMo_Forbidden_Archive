@@ -88,6 +88,10 @@ class MemoryManager:
                        MEMORY_FILE_PATH environment variable, or "memory_protocol.json".
         """
         self.file_path = file_path or settings.memory_file_path
+        if not self.file_path or self.file_path == "memory_protocol.json":
+            from core.data_paths import data_file
+
+            self.file_path = str(data_file("memory_protocol.json"))
         self.memory = self.load_memory()
         self._lock = Lock()
 
@@ -182,7 +186,7 @@ class MemoryManager:
 
         # In a real-world scenario, this filtering would be done by a database or a search engine for performance.  # noqa: E501
         # This is a demonstration of in-memory filtering.
-        filtered_records = searchable_records[:-1]  # Exclude the last element from the copy
+        filtered_records = searchable_records  # include the latest record
 
         # Filter by memory_types
         if query.memory_types:
@@ -233,7 +237,28 @@ class MemoryManager:
 # --- FastAPI App ---
 
 app = FastAPI(title="Infinity Awareness Engine - Memory Service")
+
+
+@app.on_event("startup")
+async def _memory_startup_check() -> None:
+    from core.api_auth import check_startup, configured_memory_keys
+
+    mode = check_startup("memory-service", configured_memory_keys())
+    logger.info("[Auth]: memory service startup mode %s", mode)
+
+
 memory_manager = MemoryManager()  # Will now respect the MEMORY_FILE_PATH env var
+
+
+@app.middleware("http")
+async def _require_memory_key(request: Request, call_next):
+    """Require an API key on every memory endpoint except /health."""
+    from core.api_auth import PUBLIC_PATHS, configured_memory_keys, request_allowed
+
+    if request.method != "OPTIONS" and request.url.path not in PUBLIC_PATHS:
+        if not request_allowed(request.headers, configured_memory_keys()):
+            return JSONResponse(status_code=401, content={"detail": "invalid_or_missing_api_key"})
+    return await call_next(request)
 
 
 # --- Global error handlers: consistent, client-safe JSON; no stack traces in prod ---

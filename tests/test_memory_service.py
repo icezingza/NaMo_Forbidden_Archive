@@ -28,10 +28,20 @@ def setup_and_teardown():
 
     # Patch the dependency to use the test file
     test_manager = MemoryManager(file_path=TEST_MEMORY_FILE)
+    # Other test modules import app.py, which sets a placeholder MEMORY_API_KEY.
+    # These tests cover memory behaviour, so run them in dev mode without a key;
+    # authentication itself is covered in tests/test_hardening.py.
+    saved_keys = {
+        k: os.environ.pop(k, None) for k in ("MEMORY_API_KEY", "NAMO_API_KEYS", "NAMO_API_KEY")
+    }
     original_override = app.dependency_overrides.get(get_memory_manager)
     app.dependency_overrides[get_memory_manager] = lambda: test_manager
 
     yield  # This is where the test runs
+
+    for k, v in saved_keys.items():
+        if v is not None:
+            os.environ[k] = v
 
     # Teardown: Clean up the test memory file
     if os.path.exists(TEST_MEMORY_FILE):
@@ -93,7 +103,7 @@ def test_recall_with_one_memory_record():
 
 
 def test_store_and_recall_returns_previous_entries():
-    """Tests that recalling skips the latest message but returns earlier ones."""
+    """Tests that recalling returns every stored entry, including the latest one."""
     client = TestClient(app)
 
     first = client.post("/store", json={"content": "first"}).json()
@@ -105,9 +115,8 @@ def test_store_and_recall_returns_previous_entries():
     response = client.post("/recall", json={"query": "anything", "limit": 10})
     assert response.status_code == 200
     data = response.json()
-    # Latest record is skipped, so only the first should appear
-    assert len(data) == 1
-    assert data[0]["content"] == "first"
+    assert len(data) == 2
+    assert [item["content"] for item in data] == ["first", "second"]
 
 
 def test_recall_filters_by_memory_type():
@@ -157,11 +166,12 @@ def test_recall_filters_by_dark_concepts():
 
     # Assert
     assert response.status_code == 200
-    assert len(data) == 2
+    assert len(data) == 3
     # The order is chronological
     contents = {item["content"] for item in data}
     assert "obsession memory" in contents
     assert "suffering memory" in contents
+    assert "another obsession" in contents
     assert "detachment memory" not in contents
 
 

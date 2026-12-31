@@ -5,6 +5,15 @@ NaMo Sovereign Engine - Slack Integration (Socket Mode)
 import asyncio
 import os
 
+
+def _api_headers() -> dict:
+    key = (
+        os.getenv("NAMO_API_KEY")
+        or os.getenv("NAMO_API_KEYS", "").split(",")[0].split(":")[0].strip()
+    )
+    return {"X-API-Key": key} if key else {}
+
+
 import edge_tts
 import requests
 from dotenv import load_dotenv
@@ -48,7 +57,9 @@ def process_message(user_id, channel_id, user_text, say, client):
 
     if user_text.strip().startswith("/reset"):
         try:
-            res = requests.post(f"{BACKEND_URL}/session/reset", json={"session_id": user_id})
+            res = requests.post(
+                f"{BACKEND_URL}/session/reset", json={"session_id": user_id}, headers=_api_headers()
+            )
             if res.status_code == 200:
                 say("🔄 รีเซ็ตความทรงจำและระดับอารมณ์ 5D เรียบร้อยแล้วค่ะ")
             else:
@@ -65,13 +76,13 @@ def process_message(user_id, channel_id, user_text, say, client):
             if hasattr(requests, "post")
             else f"{BACKEND_URL}/v1/chat/completions"
         )
-        response = requests.post(endpoint, json=payload, timeout=35)
+        response = requests.post(endpoint, json=payload, headers=_api_headers(), timeout=35)
 
         if response.status_code == 200:
             data = response.json()
 
             # Extract fields from ACC / Omega JSON Schema
-            narrative = data.get("narrative", data.get("text", ""))
+            narrative = data.get("narrative") or data.get("response") or data.get("text", "")
             emotion_state = data.get("emotion_state", {})
             stage = data.get("relationship_stage", 1)
             stage_progress = data.get("stage_progress", "0/25")

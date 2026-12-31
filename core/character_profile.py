@@ -5,7 +5,9 @@ import os
 class CharacterProfile:
     def __init__(self, name="NaMo"):
         self.name = name
-        self.state_file = "namo_state.json"
+        from core.data_paths import data_file
+
+        self.state_file = str(data_file("namo_state.json"))
         # ค่าสถานะเริ่มต้น
         self.mood = "Neutral"  # Neutral, Horny, Obsessed, Angry
         self.corruption_level = 0  # 0-100 (ระดับความดำมืด)

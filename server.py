@@ -100,6 +100,13 @@ async def _session_cleanup_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    from core.api_auth import check_startup, configured_api_keys
+    from core.character_age import check_known_cards
+
+    mode = check_startup("namo-api", configured_api_keys())
+    logger.info("[Auth]: startup mode %s", mode)
+    checked = check_known_cards()
+    logger.info("[AgeCheck]: %d character cards checked (minimum age 21)", len(checked))
     task = asyncio.create_task(_session_cleanup_loop())
     await _control_room.scheduler.start()
     yield
@@ -112,6 +119,20 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="NaMo Forbidden Archive v9.0 (Omega Sensory)", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def _require_api_key(request: Request, call_next):
+    """Require an API key on every endpoint except health checks and the static web UI."""
+    from core.api_auth import PUBLIC_PATHS, configured_api_keys, request_allowed
+
+    path = request.url.path
+    public = path in PUBLIC_PATHS or path == "/ui" or path.startswith("/ui/")
+    if request.method == "OPTIONS" or public:
+        return await call_next(request)
+    if not request_allowed(request.headers, configured_api_keys()):
+        return JSONResponse(status_code=401, content={"detail": "invalid_or_missing_api_key"})
+    return await call_next(request)
 
 
 # --- Global error handlers: consistent, client-safe JSON; no stack traces in prod ---
@@ -348,6 +369,42 @@ def _resolve_engine_from_payload(payload: ChatInput) -> BasePersonaEngine:
     return _EngineRegistry.get(name)
 
 
+def _compat_fields(result: dict) -> dict:
+    """Fields the Telegram/Slack bots expect from the old /session/chat handler."""
+    sys_status = result.get("system_status", {}) or {}
+    state_ledger = sys_status.get("state_ledger", {}) or {}
+    try:
+        arousal = float(str(sys_status.get("arousal", "50")).replace("%", ""))
+    except ValueError:
+        arousal = 50.0
+    return {
+        "narrative": result["text"],
+        "emotion_state": {
+            "arousal": arousal,
+            "trust": 0.85,
+            "passion": 0.75,
+            "temperament": 0.60,
+            "resonance": 0.90,
+        },
+        "relationship_stage": state_ledger.get("stage", 1) if isinstance(state_ledger, dict) else 1,
+        "stage_progress": "12/25",
+    }
+
+
+async def _gated_or_engine(payload: ChatInput, session_id: str) -> tuple[dict, str]:
+    """Run the safe-word gate BEFORE engine selection. Returns (result, engine name)."""
+    from core.aftercare_gate import GATE
+
+    gated = GATE.check(payload.text, session_id)
+    if gated is not None:
+        return gated, "aftercare"
+    active_engine = _resolve_engine_from_payload(payload)
+    result = active_engine.process_input(payload.text, session_id=session_id)
+    if asyncio.iscoroutine(result):
+        result = await result
+    return result, active_engine.__class__.__name__
+
+
 @app.post("/chat")
 @app.post("/session/chat")
 async def chat_with_namo(payload: ChatInput, request: Request):
@@ -355,14 +412,11 @@ async def chat_with_namo(payload: ChatInput, request: Request):
     if not _rate_limiter.is_allowed(client_ip):
         raise HTTPException(status_code=429, detail="rate_limit_exceeded")
 
-    active_engine = _resolve_engine_from_payload(payload)
     session_id = payload.session_id or str(uuid.uuid4())
     _touch_session(session_id)
-    result = active_engine.process_input(payload.text, session_id=session_id)
-    if asyncio.iscoroutine(result):
-        result = await result
+    result, engine_name = await _gated_or_engine(payload, session_id)
 
-    media = _normalize_media(result["media_trigger"], _get_base_url(request))
+    media = _normalize_media(result.get("media_trigger") or {}, _get_base_url(request))
     _store_memory_if_enabled(session_id, payload.text, result["text"], result["system_status"])
 
     return {
@@ -370,7 +424,8 @@ async def chat_with_namo(payload: ChatInput, request: Request):
         "session_id": session_id,
         "media": media,
         "status": result["system_status"],
-        "engine": active_engine.__class__.__name__,
+        "engine": engine_name,
+        **_compat_fields(result),
     }
 
 
@@ -388,20 +443,17 @@ async def chat_with_namo_v1(
     if not allowed and settings.namo_api_keys:
         raise HTTPException(status_code=401, detail="invalid_api_key")
 
-    active_engine = _resolve_engine_from_payload(payload)
     session_id = payload.session_id or str(uuid.uuid4())
     _touch_session(session_id)
-    result = active_engine.process_input(payload.text, session_id=session_id)
-    if asyncio.iscoroutine(result):
-        result = await result
+    result, engine_name = await _gated_or_engine(payload, session_id)
 
-    media = _normalize_media(result["media_trigger"], _get_base_url(request))
+    media = _normalize_media(result.get("media_trigger") or {}, _get_base_url(request))
     _store_memory_if_enabled(session_id, payload.text, result["text"], result["system_status"])
     usage_event = {
         "endpoint": "/v1/chat",
         "session_id": session_id,
         "plan": plan,
-        "engine": active_engine.__class__.__name__,
+        "engine": engine_name,
         "text_length": len(payload.text),
     }
     allocation_status = result["system_status"].get("context_allocation")
@@ -421,35 +473,8 @@ async def chat_with_namo_v1(
         "media": media,
         "status": result["system_status"],
         "plan": plan,
-        "engine": active_engine.__class__.__name__,
-    }
-
-
-@app.post("/session/chat")
-async def session_chat(payload: ChatInput, request: Request):
-    """Compatibility endpoint for Vipha Telegram Bot v2."""
-    active_engine = _EngineRegistry.get(settings.default_engine)
-    session_id = payload.session_id or "default"
-    _touch_session(session_id)
-    result = active_engine.process_input(payload.text, session_id=session_id)
-    if asyncio.iscoroutine(result):
-        result = await result
-
-    sys_status = result.get("system_status", {})
-    state_ledger = sys_status.get("state_ledger", {}) or {}
-
-    return {
+        "engine": engine_name,
         "narrative": result["text"],
-        "session_id": session_id,
-        "emotion_state": {
-            "arousal": float(str(sys_status.get("arousal", "50")).replace("%", "")),
-            "trust": 0.85,
-            "passion": 0.75,
-            "temperament": 0.60,
-            "resonance": 0.90,
-        },
-        "relationship_stage": state_ledger.get("stage", 1),
-        "stage_progress": "12/25",
     }
 
 
@@ -457,6 +482,9 @@ async def session_chat(payload: ChatInput, request: Request):
 async def session_reset(payload: ChatInput):
     """Reset session state and arousal."""
     session_id = payload.session_id or "default"
+    from core.aftercare_gate import GATE
+
+    GATE.reset(session_id)
     active_engine = _EngineRegistry.get(settings.default_engine)
     _STATE_ATTRS = ("_session_states", "_session_arousal", "_session_intensity", "session_history")
     for attr in _STATE_ATTRS:
@@ -500,15 +528,28 @@ async def chat_stream(
     if not allowed and settings.namo_api_keys:
         raise HTTPException(status_code=401, detail="invalid_api_key")
 
-    active_engine = _resolve_engine_from_payload(payload)
     session_id = payload.session_id or str(uuid.uuid4())
     _touch_session(session_id)
-    engine_name = active_engine.__class__.__name__
+    from core.aftercare_gate import GATE
+
+    gated = GATE.check(payload.text, session_id)
+    active_engine = None if gated is not None else _resolve_engine_from_payload(payload)
+    engine_name = "aftercare" if gated is not None else active_engine.__class__.__name__
 
     async def _event_stream():
         full_text: list[str] = []
         try:
-            stream = active_engine.stream_input(payload.text, session_id=session_id)
+            if gated is not None:
+                stream = iter([gated["text"]])
+            elif hasattr(active_engine, "stream_input"):
+                stream = active_engine.stream_input(payload.text, session_id=session_id)
+            else:
+                stream = None
+            if stream is None:
+                result = active_engine.process_input(payload.text, session_id=session_id)
+                if asyncio.iscoroutine(result):
+                    result = await result
+                stream = iter([result["text"]])
             if hasattr(stream, "__anext__"):
                 async for chunk in stream:
                     full_text.append(chunk)

@@ -68,7 +68,11 @@ class LearningEngine:
     }
 
     def __init__(self, save_path: Path | None = None) -> None:
-        self.save_path = save_path or Path("learned_patterns.json")
+        if save_path is None:
+            from core.data_paths import data_file
+
+            save_path = data_file("learned_patterns.json")
+        self.save_path = save_path
         self.patterns: dict[str, InteractionPattern] = {}
         self.user_vocabulary: Counter[str] = Counter()
         self.topic_affinity: dict[str, float] = defaultdict(float)

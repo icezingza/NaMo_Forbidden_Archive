@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     # --- External Services ---
     openai_api_key: str | None = None
     openrouter_api_key: str | None = None
-    emotion_api_url: str | None = "http://localhost:8082/analyze"
+    emotion_api_url: str | None = "http://localhost:8092/analyze"
     memory_api_url: str | None = None
     memory_api_key: str | None = None
     public_base_url: str | None = None
@@ -78,7 +78,7 @@ class Settings(BaseSettings):
     namo_api_keys: str | None = None
     namo_api_default_plan: str = "public"
     namo_usage_log_path: str | None = None
-    memory_file_path: str = "memory_protocol.json"
+    memory_file_path: str = ""  # empty = <NAMO_DATA_DIR or data/>/memory_protocol.json
 
     # Configuration to handle .env file and ignore unknown extra fields
     model_config = SettingsConfigDict(

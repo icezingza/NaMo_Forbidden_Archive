@@ -22,16 +22,27 @@ if hasattr(sys.stdout, "reconfigure"):
 
 load_dotenv()
 
-TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+# Canonical name is TELEGRAM_TOKEN (used by .env.example and docker-compose).
+# TELEGRAM_BOT_TOKEN is still accepted for older setups.
+TOKEN = os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN")
+NAMO_API_KEY = os.getenv("NAMO_API_KEY") or (
+    os.getenv("NAMO_API_KEYS", "").split(",")[0].split(":")[0].strip()
+)
+
+
+def _api_headers() -> dict:
+    return {"X-API-Key": NAMO_API_KEY} if NAMO_API_KEY else {}
+
+
 BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8085")
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY")
 ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID", "nbk2esDn4RRk4cVDdoiE")
 EDGE_TTS_VOICE = os.getenv("EDGE_TTS_VOICE", "th-TH-PremwadeeNeural")
 
 if not TOKEN:
-    print("⚠️ Warning: TELEGRAM_BOT_TOKEN is missing in .env file!")
+    print("⚠️ Warning: TELEGRAM_TOKEN is missing in .env file!")
 else:
-    print(f"🚀 Initializing Vipha/NaMo Telegram Bot v2 (Async Mode) with token: {TOKEN[:10]}...")
+    print("🚀 Initializing Vipha/NaMo Telegram Bot v2 (Async Mode)")
 
 bot = AsyncTeleBot(TOKEN) if TOKEN else None
 
@@ -70,7 +81,10 @@ if bot:
             try:
                 async with httpx.AsyncClient() as client:
                     res = await client.post(
-                        f"{BACKEND_URL}/session/reset", json={"session_id": chat_id}, timeout=10.0
+                        f"{BACKEND_URL}/session/reset",
+                        json={"session_id": chat_id},
+                        headers=_api_headers(),
+                        timeout=10.0,
                     )
                 if res.status_code == 200:
                     await bot.reply_to(
@@ -104,13 +118,15 @@ if bot:
             endpoint = f"{BACKEND_URL}/session/chat"
 
             async with httpx.AsyncClient() as client:
-                response = await client.post(endpoint, json=payload, timeout=35.0)
+                response = await client.post(
+                    endpoint, json=payload, headers=_api_headers(), timeout=35.0
+                )
 
             if response.status_code == 200:
                 data = response.json()
 
                 # Extract fields from ACC / Omega JSON Schema
-                narrative = data.get("narrative", data.get("text", ""))
+                narrative = data.get("narrative") or data.get("response") or data.get("text", "")
                 emotion_state = data.get("emotion_state", {})
                 stage = data.get("relationship_stage", 1)
                 stage_progress = data.get("stage_progress", "0/25")

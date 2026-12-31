@@ -3,7 +3,7 @@
 # 
 # Services:
 #   - api (FastAPI main server on 8000)
-#   - memory (Memory service on 8081)
+#   - memory (Memory service on 8091, moved from 8081)
 #   - telegram-bot (Telegram async interface)
 #   - slack-bot (Slack bolt adapter)
 #   - redis (Session cache, rate limiting)
@@ -19,14 +19,17 @@ services:
       dockerfile: Dockerfile
     container_name: namo-api
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - .env
     environment:
       PORT: "8000"
       HOST: "0.0.0.0"
-      MEMORY_API_URL: "http://memory:8081/store"
-      EMOTION_API_URL: "http://emotion:8082/analyze"
+      NAMO_API_KEYS: "${NAMO_API_KEYS:-}"
+      NAMO_API_KEY: "${NAMO_API_KEY:-}"
+      MEMORY_API_KEY: "${MEMORY_API_KEY:-}"
+      MEMORY_API_URL: "http://memory:8091/store"
+      EMOTION_API_URL: "http://emotion:8092/analyze"
       QDRANT_URL: "http://qdrant:6333"
       NEO4J_URI: "bolt://neo4j:7687"
       REDIS_URL: "redis://redis:6379/0"
@@ -45,7 +48,7 @@ services:
       - ./web:/app/web:ro
       - ./Visual_Scenes:/app/Visual_Scenes:ro
       - ./Audio_Layers:/app/Audio_Layers:ro
-      - ./learning_set:/app/learning_set:rw
+      - ./data:/app/data:rw
     restart: unless-stopped
     networks:
       - namo-network
@@ -65,11 +68,14 @@ services:
       dockerfile: Dockerfile.memory
     container_name: namo-memory
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8091:8091"
     env_file:
       - .env
     environment:
-      PORT: "8081"
+      PORT: "8091"
+      HOST: "0.0.0.0"
+      MEMORY_API_KEY: "${MEMORY_API_KEY:-}"
+      NAMO_API_KEYS: "${NAMO_API_KEYS:-}"
       QDRANT_URL: "http://qdrant:6333"
       NEO4J_URI: "bolt://neo4j:7687"
       PYTHONUNBUFFERED: "1"
@@ -82,7 +88,7 @@ services:
     networks:
       - namo-network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8091/health"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -95,13 +101,13 @@ services:
       dockerfile: Dockerfile
     container_name: namo-emotion
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8092:8092"
     env_file:
       - .env
     environment:
-      PORT: "8082"
+      PORT: "8092"
       PYTHONUNBUFFERED: "1"
-    command: ["python", "-m", "uvicorn", "core.emotion_engine:app", "--host", "0.0.0.0", "--port", "8082"]
+    command: ["python", "-m", "uvicorn", "core.emotion_engine:app", "--host", "0.0.0.0", "--port", "8092"]
     restart: unless-stopped
     networks:
       - namo-network
@@ -117,7 +123,7 @@ services:
     environment:
       TELEGRAM_TOKEN: "${TELEGRAM_TOKEN}"
       BACKEND_URL: "http://api:8000"
-      MEMORY_API_URL: "http://memory:8081/store"
+      MEMORY_API_URL: "http://memory:8091/store"
       PYTHONUNBUFFERED: "1"
     command: ["python", "telegram_bot.py"]
     depends_on:
@@ -161,7 +167,7 @@ services:
     image: redis:7-alpine
     container_name: namo-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data
@@ -179,7 +185,7 @@ services:
     image: postgres:16-alpine
     container_name: namo-postgres
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: cognitive
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cognitive-change-me}
@@ -202,7 +208,7 @@ services:
     image: qdrant/qdrant:v1.19.1
     container_name: namo-qdrant
     ports:
-      - "6333:6333"
+      - "127.0.0.1:6333:6333"
     environment:
       QDRANT_API_KEY: "${QDRANT_API_KEY:-test-key}"
     volumes:
@@ -223,8 +229,8 @@ services:
     image: neo4j:5
     container_name: namo-neo4j
     ports:
-      - "7474:7474"
-      - "7687:7687"
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
     environment:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-namo-password-change-me}
       NEO4J_PLUGINS: '["apoc"]'

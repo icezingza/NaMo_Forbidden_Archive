@@ -11,7 +11,7 @@ class DarkDialogueEngine:
     Allows selection of response intensity and tone based on requested modes.
     """
 
-    def __init__(self, memory_service_url: str = "http://localhost:8081") -> None:
+    def __init__(self, memory_service_url: str = "http://localhost:8091") -> None:
         self.memory_service_url = memory_service_url
         self.modes = {
             "sadist": [

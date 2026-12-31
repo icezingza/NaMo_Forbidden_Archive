@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 
 import chat  # noqa: E402
 import web_app  # noqa: E402
+
 import termux_app  # noqa: E402
 from core import thai_match  # noqa: E402
 
@@ -33,7 +34,7 @@ def test_standalone_safe_word_triggers(text: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["ขออภัย", "ขออภัยที่มาช้า", "ขออภัยครับ ผมมาสาย", "สวัสดี", "", 'Safe word: อภัย'],
+    ["ขออภัย", "ขออภัยที่มาช้า", "ขออภัยครับ ผมมาสาย", "สวัสดี", "", "Safe word: อภัย"],
 )
 def test_apology_and_normal_text_do_not_trigger(text: str) -> None:
     assert not chat.is_safe_word(text)
@@ -81,7 +82,9 @@ def test_aftercare_is_care_only_and_sticky_until_resume(tmp_path, monkeypatch) -
         care_texts.add(reply)
     # Every reply while in care is one of the fixed care variants.
     variants = {
-        chat.aftercare.care_variant(i, sess.cfg["character"], chat.self_pronoun(sess.cfg["character"]))
+        chat.aftercare.care_variant(
+            i, sess.cfg["character"], chat.self_pronoun(sess.cfg["character"])
+        )
         for i in range(12)
     }
     assert care_texts <= variants

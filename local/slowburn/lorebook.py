@@ -12,34 +12,45 @@ Schema notes (checked on the project files):
   * 12 has "constant" (always-on flag); none is true in the current files
   * entries may also carry uid/id/name/comment/key
 """
+
 from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import re
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 def _p_join(*parts):
     return str(Path(str(parts[0])).joinpath(*(str(p) for p in parts[1:])))
 
+
 def _p_resolve(p):
     return str(Path(p).resolve())
+
 
 def _p_exists(p):
     return Path(p).exists() if p is not None else False
 
+
 def _p_mkdir(p, exist_ok=False):
     Path(p).mkdir(parents=True, exist_ok=exist_ok)
+
 
 def _p_replace(a, b):
     Path(a).replace(b)
 
+
 def _p_glob(directory, suffix):
     d = Path(directory)
-    return [str(p) for p in d.iterdir() if p.is_file() and p.name.endswith(suffix)] if d.is_dir() else []
+    return (
+        [str(p) for p in d.iterdir() if p.is_file() and p.name.endswith(suffix)]
+        if d.is_dir()
+        else []
+    )
+
 
 BASE = Path(__file__).resolve().parent
 KIT_ROOT = BASE.parent
@@ -61,9 +72,24 @@ def project_file(files_dir, name):
             return p
     return _p_join(files_dir, name)
 
+
 # Short / common keys that would match almost every turn. They still count,
 # but only as a weak bonus on top of a real match.
-WEAK_KEYS = {"รอ", "มอง", "หายใจ", "ลมหายใจ", "ดูด", "แตก", "เสร็จ", "blow", "jerk", "oral", "handy", "bed", "mask"}
+WEAK_KEYS = {
+    "รอ",
+    "มอง",
+    "หายใจ",
+    "ลมหายใจ",
+    "ดูด",
+    "แตก",
+    "เสร็จ",
+    "blow",
+    "jerk",
+    "oral",
+    "handy",
+    "bed",
+    "mask",
+}
 
 
 def estimate_tokens(text: str) -> int:
@@ -95,7 +121,7 @@ class Lorebook:
     files_dir: str = DEFAULT_FILES_DIR
 
     @classmethod
-    def load(cls, files_dir: str = DEFAULT_FILES_DIR) -> "Lorebook":
+    def load(cls, files_dir: str = DEFAULT_FILES_DIR) -> Lorebook:
         lb = cls(files_dir=files_dir)
         json_names = set(Path(x).name for x in _p_glob(files_dir, ".json"))
         if _REVISED_DIR and _p_resolve(files_dir) == _p_resolve(DEFAULT_FILES_DIR):
@@ -107,7 +133,11 @@ class Lorebook:
             with open(path, encoding="utf-8-sig") as f:
                 data = json.load(f)
             if isinstance(data, dict):  # tolerate {"entries": {...}} SillyTavern export
-                data = list(data.get("entries", data).values()) if isinstance(data.get("entries", data), dict) else data.get("entries", [])
+                data = (
+                    list(data.get("entries", data).values())
+                    if isinstance(data.get("entries", data), dict)
+                    else data.get("entries", [])
+                )
             for i, e in enumerate(data):
                 keys = e.get("keys") or e.get("key") or []
                 if isinstance(keys, str):
@@ -118,18 +148,20 @@ class Lorebook:
                     rank = 100.0 - float(e["order"]) * 4.0
                 else:
                     rank = 50.0
-                lb.entries.append(Entry(
-                    uid=str(e.get("uid", e.get("id", f"{base}-{i}"))),
-                    name=str(e.get("name") or e.get("comment") or ""),
-                    keys=[str(k) for k in keys],
-                    content=str(e.get("content", "")).strip(),
-                    source=base,
-                    enabled=bool(e.get("enabled", not e.get("disable", False))),
-                    constant=bool(e.get("constant", False)),
-                    probability=int(e.get("probability", 100)),
-                    rank=rank,
-                    depth=int(e.get("depth", 4) or 4),
-                ))
+                lb.entries.append(
+                    Entry(
+                        uid=str(e.get("uid", e.get("id", f"{base}-{i}"))),
+                        name=str(e.get("name") or e.get("comment") or ""),
+                        keys=[str(k) for k in keys],
+                        content=str(e.get("content", "")).strip(),
+                        source=base,
+                        enabled=bool(e.get("enabled", not e.get("disable", False))),
+                        constant=bool(e.get("constant", False)),
+                        probability=int(e.get("probability", 100)),
+                        rank=rank,
+                        depth=int(e.get("depth", 4) or 4),
+                    )
+                )
         lb._load_positions_txt()
         lb._load_commands_txt()
         return lb
@@ -148,8 +180,16 @@ class Lorebook:
             keys = [k.strip() for k in re.split(r"[/,]", head) if k.strip()]
             if head.lower().startswith("aftercare"):
                 keys = ["aftercare", "อาฟเตอร์แคร์", "อภัย"]
-            self.entries.append(Entry(uid="05:" + head, name=head, keys=keys, content=body,
-                                      source="05_LOREBOOK_POSITIONS.txt", rank=60.0))
+            self.entries.append(
+                Entry(
+                    uid="05:" + head,
+                    name=head,
+                    keys=keys,
+                    content=body,
+                    source="05_LOREBOOK_POSITIONS.txt",
+                    rank=60.0,
+                )
+            )
 
     def _load_commands_txt(self):
         path = project_file(self.files_dir, "09_STARTER_PROMPTS.txt")
@@ -160,10 +200,16 @@ class Lorebook:
         if not m:
             return
         body = m.group(1).strip()
-        self.entries.append(Entry(uid="09:commands", name="คำสั่งแก้ไขระหว่างแชท",
-                                  keys=["ช้าลง", "ยังไม่แตะ", "กลั้นไว้", "ทำให้ฉันต้องขอเอง", "อย่าข้ามไปจุดสุดยอด"],
-                                  content="เมื่อผู้ใช้สั่งให้ช้าลงหรือยังไม่แตะ: อยู่กับสายตา ลมหายใจ และการเกือบแตะต่อ อย่าข้ามไปจุดสุดยอด ให้กลั้นไว้และทำให้อีกฝ่ายต้องขอเอง",
-                                  source="09_STARTER_PROMPTS.txt", rank=70.0))
+        self.entries.append(
+            Entry(
+                uid="09:commands",
+                name="คำสั่งแก้ไขระหว่างแชท",
+                keys=["ช้าลง", "ยังไม่แตะ", "กลั้นไว้", "ทำให้ฉันต้องขอเอง", "อย่าข้ามไปจุดสุดยอด"],
+                content="เมื่อผู้ใช้สั่งให้ช้าลงหรือยังไม่แตะ: อยู่กับสายตา ลมหายใจ และการเกือบแตะต่อ อย่าข้ามไปจุดสุดยอด ให้กลั้นไว้และทำให้อีกฝ่ายต้องขอเอง",
+                source="09_STARTER_PROMPTS.txt",
+                rank=70.0,
+            )
+        )
         _ = body
 
     # ---------- matching ----------
@@ -177,9 +223,12 @@ class Lorebook:
             if vendor.is_dir() and str(vendor) not in sys.path:
                 sys.path.insert(0, str(vendor))
             os.environ["PYTHAINLP_OFFLINE"] = "1"
-            os.environ.setdefault("PYTHAINLP_DATA_DIR", str(KIT_ROOT / "vendor" / ".pythainlp-data"))
+            os.environ.setdefault(
+                "PYTHAINLP_DATA_DIR", str(KIT_ROOT / "vendor" / ".pythainlp-data")
+            )
             try:
                 from pythainlp.tokenize import word_tokenize  # type: ignore
+
                 cls._TOK = word_tokenize
             except Exception:
                 cls._TOK = False
@@ -204,7 +253,10 @@ class Lorebook:
         if not k:
             return False
         if k.isascii():
-            return re.search(r"(?<![A-Za-z])" + re.escape(k.lower()) + r"(?![A-Za-z])", text.lower()) is not None
+            return (
+                re.search(r"(?<![A-Za-z])" + re.escape(k.lower()) + r"(?![A-Za-z])", text.lower())
+                is not None
+            )
         if k not in text:
             return False
         tokens = cls.tokenize(text)
@@ -212,7 +264,7 @@ class Lorebook:
         if tokens is not None:
             n = len(kt)
             for i in range(len(tokens) - n + 1):
-                if tokens[i:i + n] == kt:
+                if tokens[i : i + n] == kt:
                     return True
             # key may be split differently than in isolation; compare joined spans
             joined_k = "".join(kt)
@@ -238,8 +290,14 @@ class Lorebook:
                 return True
         return False
 
-    def select(self, recent_turns: list, budget_tokens: int = 900, max_entries: int = 5,
-               safe_word: str = "อภัย", force_aftercare: bool = False):
+    def select(
+        self,
+        recent_turns: list,
+        budget_tokens: int = 900,
+        max_entries: int = 5,
+        safe_word: str = "อภัย",
+        force_aftercare: bool = False,
+    ):
         """recent_turns: list of message texts, oldest first (user+assistant).
         Returns (entries, used_tokens, debug list)."""
         scored = []
@@ -278,7 +336,9 @@ class Lorebook:
         for e in always:
             t = estimate_tokens(e.content) + 8
             if used + t <= budget_tokens:
-                chosen.append(e); used += t; seen.add(_norm(e.content))
+                chosen.append(e)
+                used += t
+                seen.add(_norm(e.content))
                 debug.append((e.source, e.name, "always-on"))
         for s, e in scored:
             if len([c for c in chosen if not c.constant]) >= max_entries:
@@ -289,7 +349,9 @@ class Lorebook:
             t = estimate_tokens(e.content) + 8
             if used + t > budget_tokens:
                 continue
-            chosen.append(e); used += t; seen.add(key)
+            chosen.append(e)
+            used += t
+            seen.add(key)
             debug.append((e.source, e.name, round(s, 2)))
         return chosen, used, debug
 
@@ -297,7 +359,9 @@ class Lorebook:
     def render(entries: list) -> str:
         if not entries:
             return ""
-        lines = ["[ข้อมูลประกอบฉากจาก lorebook — ใช้เป็นแนวทางเท่านั้น ห้ามอ้างชื่อไฟล์หรือคัดลอกทั้งก้อน ห้ามใส่แท็ก]"]
+        lines = [
+            "[ข้อมูลประกอบฉากจาก lorebook — ใช้เป็นแนวทางเท่านั้น ห้ามอ้างชื่อไฟล์หรือคัดลอกทั้งก้อน ห้ามใส่แท็ก]"
+        ]
         for e in entries:
             lines.append(f"- {e.name}: {e.content}")
         return "\n".join(lines)
@@ -320,7 +384,11 @@ def _similar_seen(e: Entry, chosen: list) -> bool:
         b = set(re.findall(r"\w+", c.content))
         if a and b and len(a & b) / max(1, min(len(a), len(b))) > 0.6:
             return True
-        if e.name and c.name and e.name.split("/")[0].strip().lower() == c.name.split("/")[0].strip().lower():
+        if (
+            e.name
+            and c.name
+            and e.name.split("/")[0].strip().lower() == c.name.split("/")[0].strip().lower()
+        ):
             return True
     return False
 
@@ -342,6 +410,7 @@ def parse_starters(files_dir: str = DEFAULT_FILES_DIR) -> list:
 
 if __name__ == "__main__":
     import sys
+
     lb = Lorebook.load(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_FILES_DIR)
     print(f"loaded {len(lb.entries)} entries; constant={sum(e.constant for e in lb.entries)}")
     turns = sys.argv[2:] or ["เริ่มที่ห้องครัว กลิ่นกาแฟยังค้าง เธอมองฉันนานกว่าปกติ"]

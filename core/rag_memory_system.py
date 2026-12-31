@@ -22,7 +22,11 @@ class NaMoInfiniteMemory:
     รองรับการค้นหาที่แม่นยำสูงด้วยขนาดย่อย 100-150 tokens
     """
 
-    def __init__(self, dataset_path: str | Path = "learning_set"):
+    def __init__(self, dataset_path: str | Path | None = None):
+        if dataset_path is None:
+            from core.data_paths import learning_set_dir
+
+            dataset_path = learning_set_dir()
         self.dataset_path = Path(dataset_path)
         self.vector_db = Path("vector_db")
         self.meta_path = self.vector_db / "meta.json"

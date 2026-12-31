@@ -4,6 +4,7 @@
 Reuses Session, aftercare, lorebook and story saving from chat.py.
 Listens only on 127.0.0.1 and the PC Tailscale IPv4 address.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -12,7 +13,6 @@ import json
 import os
 import re
 import secrets
-import socket
 import subprocess
 import sys
 import threading
@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import chat  # noqa: E402
-from lorebook import Lorebook, parse_starters, set_revised_dir, DEFAULT_REVISED_DIR  # noqa: E402
+from lorebook import DEFAULT_REVISED_DIR, Lorebook, parse_starters, set_revised_dir  # noqa: E402
 
 PORT_DEFAULT = 8787
 TOKEN_FILE = HERE / "web_token.txt"
@@ -41,12 +41,15 @@ NAME_RE = re.compile(r"^[\w\u0E00-\u0E7F-]{1,40}$")
 def tailscale_exe():
     candidates = [
         Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Tailscale" / "tailscale.exe",
-        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Tailscale" / "tailscale.exe",
+        Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+        / "Tailscale"
+        / "tailscale.exe",
     ]
     for p in candidates:
         if p.is_file():
             return str(p)
     from shutil import which
+
     return which("tailscale")
 
 
@@ -55,7 +58,9 @@ def tailscale_ipv4():
     if not exe:
         return None
     try:
-        out = subprocess.check_output([exe, "ip", "-4"], text=True, timeout=8, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(
+            [exe, "ip", "-4"], text=True, timeout=8, stderr=subprocess.DEVNULL
+        )
     except Exception:
         return None
     for line in out.splitlines():
@@ -70,7 +75,9 @@ def tailscale_name():
     if not exe:
         return None
     try:
-        out = subprocess.check_output([exe, "status", "--json"], text=True, timeout=8, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(
+            [exe, "status", "--json"], text=True, timeout=8, stderr=subprocess.DEVNULL
+        )
         data = json.loads(out)
     except Exception:
         return None
@@ -126,7 +133,11 @@ class App:
             backup = story_dir / f"state.before-reset-{stamp}.json"
             state.replace(backup)
         use_preset = preset
-        if use_preset is None and (HERE / "presets" / f"{name}.json").is_file() and not state.exists():
+        if (
+            use_preset is None
+            and (HERE / "presets" / f"{name}.json").is_file()
+            and not state.exists()
+        ):
             use_preset = name
         story = chat.StoryState(name, preset=use_preset)
         cfg = story.apply_character(cfg)
@@ -150,7 +161,9 @@ class App:
         data = {
             "story": self.story_name,
             "resumed": bool(story.resumed) if story is not None else False,
-            "turns": int(story.data.get("turn_count", 0)) if story is not None else len(self.sess.log),
+            "turns": (
+                int(story.data.get("turn_count", 0)) if story is not None else len(self.sess.log)
+            ),
             "aftercare": bool(self.sess.aftercare_mode),
             "character": (self.sess.cfg.get("character") or {}).get("name") or "",
             "messages": self.messages(),
@@ -167,9 +180,13 @@ class App:
             raise ValueError("ข้อความว่าง")
         if len(text) > 4000:
             raise ValueError("ข้อความยาวเกินไป")
-        will_care = chat.is_safe_word(text) or (self.sess.aftercare_mode and not chat.clear_resume(text))
+        will_care = chat.is_safe_word(text) or (
+            self.sess.aftercare_mode and not chat.clear_resume(text)
+        )
         if not will_care and not chat.server_up(self.base):
-            raise RuntimeError("ยังไม่พบเซิร์ฟเวอร์โมเดลที่ 127.0.0.1:8082 กรุณาเปิด scripts/windows/start_web.bat ใหม่")
+            raise RuntimeError(
+                "ยังไม่พบเซิร์ฟเวอร์โมเดลที่ 127.0.0.1:8082 กรุณาเปิด scripts/windows/start_web.bat ใหม่"
+            )
         reply, info = self.sess.turn(text)
         lore = []
         for item in info.get("lore") or []:
@@ -177,17 +194,19 @@ class App:
                 lore.append(str(item[0]))
             else:
                 lore.append(str(item))
-        return self.snapshot({
-            "reply": reply,
-            "safe": chat.is_safe_word(text),
-            "notes": info.get("notes") or [],
-            "lore": lore,
-            "elapsed_s": info.get("elapsed_s"),
-            "prompt_tok_s": info.get("prompt_tok_s"),
-            "gen_tok_s": info.get("gen_tok_s"),
-            "prompt_n": info.get("prompt_n"),
-            "predicted_n": info.get("predicted_n"),
-        })
+        return self.snapshot(
+            {
+                "reply": reply,
+                "safe": chat.is_safe_word(text),
+                "notes": info.get("notes") or [],
+                "lore": lore,
+                "elapsed_s": info.get("elapsed_s"),
+                "prompt_tok_s": info.get("prompt_tok_s"),
+                "gen_tok_s": info.get("gen_tok_s"),
+                "prompt_n": info.get("prompt_n"),
+                "predicted_n": info.get("predicted_n"),
+            }
+        )
 
     def starter(self, n):
         for num, _title, body in self.starters:
@@ -196,7 +215,15 @@ class App:
         raise ValueError("ไม่พบข้อความเริ่มนี้")
 
     def reset_current(self):
-        return self.open_story(self.story_name, fresh=True, preset=self.story_name if (HERE / "presets" / f"{self.story_name}.json").is_file() else None)
+        return self.open_story(
+            self.story_name,
+            fresh=True,
+            preset=(
+                self.story_name
+                if (HERE / "presets" / f"{self.story_name}.json").is_file()
+                else None
+            ),
+        )
 
 
 APP = None
@@ -221,7 +248,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         msg = fmt % args
         msg = re.sub(r"([?&]t=)[^&\s]+", r"\1***", msg)
-        sys.stderr.write("%s - %s\n" % (self.address_string(), msg))
+        sys.stderr.write(f"{self.address_string()} - {msg}\n")
 
     def _host_ok(self):
         host = (self.headers.get("Host") or "").split(":")[0].strip().lower().rstrip(".")
@@ -269,10 +296,18 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/" and "t" in qs:
             given = (qs.get("t") or [""])[0]
             if given and hmac.compare_digest(given, APP.token):
-                self._send(303, b"", "text/plain; charset=utf-8", [
-                    ("Location", "/"),
-                    ("Set-Cookie", f"{COOKIE}={urllib.parse.quote(APP.token)}; HttpOnly; SameSite=Lax; Path=/"),
-                ])
+                self._send(
+                    303,
+                    b"",
+                    "text/plain; charset=utf-8",
+                    [
+                        ("Location", "/"),
+                        (
+                            "Set-Cookie",
+                            f"{COOKIE}={urllib.parse.quote(APP.token)}; HttpOnly; SameSite=Lax; Path=/",
+                        ),
+                    ],
+                )
                 return
             self._deny()
             return
@@ -395,7 +430,9 @@ def main():
         if name:
             print("หรือใช้ IP: " + f"http://{ip}:{args.port}/?t={APP.token}")
     else:
-        print("ยังไม่มี Tailscale IP จึงเปิดจากมือถือไม่ได้ หลังล็อกอิน Tailscale ให้เปิด scripts/windows/start_web.bat ใหม่")
+        print(
+            "ยังไม่มี Tailscale IP จึงเปิดจากมือถือไม่ได้ หลังล็อกอิน Tailscale ให้เปิด scripts/windows/start_web.bat ใหม่"
+        )
     print("รหัสเข้าใช้งานเก็บที่: " + str(TOKEN_FILE))
     sys.stdout.flush()
 
