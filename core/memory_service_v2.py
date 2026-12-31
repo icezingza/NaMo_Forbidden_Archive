@@ -29,7 +29,7 @@ class Neo4jMemoryService:
     ):
         self.uri = uri or os.getenv("NEO4J_URI", "bolt://localhost:7687")
         self.username = username or os.getenv("NEO4J_USERNAME", "neo4j")
-        self.password = password or os.getenv("NEO4J_PASSWORD", "password")
+        self.password = password or os.getenv("NEO4J_PASSWORD") or None
         self.driver: Driver | None = None
 
         if GraphDatabase and self.uri and self.password:

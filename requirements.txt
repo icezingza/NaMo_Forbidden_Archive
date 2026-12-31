@@ -17,3 +17,5 @@ edge-tts
 pytelegrambotapi
 psycopg2-binary>=2.9
 python-multipart
+# Emotion service (emotion_fusion_engine.app) is a Flask app run by docker-compose.
+Flask>=3.0.0

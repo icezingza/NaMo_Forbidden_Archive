@@ -64,7 +64,7 @@ jobs:
       - name: Validate docker-compose.yml
         run: |
           touch .env
-          docker compose config
+          NEO4J_PASSWORD=ci-dummy-neo4j docker compose config
 
   compose-integration:
     runs-on: ubuntu-latest
@@ -80,11 +80,11 @@ jobs:
           # The production compose file requires .env, but this smoke test does
           # not need credentials because it starts only the local API services.
           touch .env
-          docker compose build api memory
+          NEO4J_PASSWORD=ci-dummy-neo4j docker compose build api memory
 
       - name: Start services
         run: |
-          NAMO_API_KEYS=ci-dummy-key MEMORY_API_KEY=ci-dummy-key docker compose up -d --wait api memory
+          NAMO_API_KEYS=ci-dummy-key MEMORY_API_KEY=ci-dummy-key NEO4J_PASSWORD=ci-dummy-neo4j docker compose up -d --wait api memory
 
       - name: Check API health
         run: |
@@ -102,11 +102,11 @@ jobs:
 
       - name: Collect logs on failure
         if: failure()
-        run: docker compose logs
+        run: NEO4J_PASSWORD=ci-dummy-neo4j docker compose logs
 
       - name: Tear down
         if: always()
-        run: docker compose down --volumes
+        run: NEO4J_PASSWORD=ci-dummy-neo4j docker compose down --volumes
 
   docker-build-test:
     runs-on: ubuntu-latest

@@ -50,16 +50,20 @@ async def delete_session(session_id: str):
     engines_cleared: dict[str, bool] = {}
     for name, inst in deps.compat._EngineRegistry._instances.items():
         removed = False
-        for attr in deps._STATE_ATTRS:
+        for attr in (*deps._STATE_ATTRS, "_session_relationships", "_session_fusion"):
             store = getattr(inst, attr, None)
             if isinstance(store, dict) and session_id in store:
                 del store[session_id]
                 removed = True
         engines_cleared[name] = removed
     GATE.reset(session_id)
+    from core.session_cleanup import delete_session_state_files
+
+    state_files = delete_session_state_files(session_id)
     return {
         "status": "deleted",
         "session_id": session_id,
         **result,
         "engines_cleared": engines_cleared,
+        "state_files": state_files,
     }

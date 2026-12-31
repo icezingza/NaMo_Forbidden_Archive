@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 API_HOST = os.getenv("API_HOST", "0.0.0.0")
 API_PORT = int(os.getenv("API_PORT", "8000"))
 MEMORY_SERVICE_URL = os.getenv("MEMORY_SERVICE_URL", "http://localhost:8081")
-API_KEY = os.getenv("API_KEY", "default-key-change-in-production")
+API_KEY = os.getenv("API_KEY", "")
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
 
 # ============ Request/Response Models ============
