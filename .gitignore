@@ -258,3 +258,9 @@ transcripts/
 /namo_state.json
 /loadbord.json
 .secrets.baseline
+
+# SQLite store and migration backups
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.bak

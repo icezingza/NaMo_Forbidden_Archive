@@ -20,6 +20,9 @@ class MemoryAdapter:
     """
 
     def __init__(self, db_file: str | None = None) -> None:
+        # Default storage is the shared SQLite store. An explicit db_file keeps
+        # the legacy JSON behaviour (used by tests and custom paths).
+        self._sqlite = db_file is None
         if db_file is None:
             from core.data_paths import data_file
 
@@ -28,12 +31,13 @@ class MemoryAdapter:
         self._memory_url: str | None = settings.memory_api_url
         self._memory_key: str | None = settings.memory_api_key
 
-        if not os.path.exists(self.db_file):
+        if not self._sqlite and not os.path.exists(self.db_file):
             with open(self.db_file, "w") as f:
                 json.dump([], f)
 
         remote = f" + remote({self._memory_url})" if self._memory_url else ""
-        print(f"[MemoryAdapter]: Initialized. Storage: {self.db_file}{remote}")
+        storage = "sqlite" if self._sqlite else self.db_file
+        print(f"[MemoryAdapter]: Initialized. Storage: {storage}{remote}")
 
     def store_interaction(
         self,
@@ -60,7 +64,33 @@ class MemoryAdapter:
         # Drop None values to keep the file tidy
         entry = {k: v for k, v in entry.items() if v is not None}
 
-        # 1. Local JSON store
+        # 1. Local store (SQLite by default)
+        if self._sqlite:
+            try:
+                from core.sqlite_store import get_store, migrate_json_files
+
+                migrate_json_files()
+                store = get_store()
+                history = store.get_document("memory_history")
+                if not isinstance(history, list):
+                    history = []
+                history.append(entry)
+                store.set_document("memory_history", history)
+                text = "\n".join(
+                    part
+                    for part in (
+                        f"user: {user_input}" if user_input else "",
+                        f"assistant: {response}" if response else "",
+                    )
+                    if part
+                )
+                if text:
+                    store.add_memory(session_id, text, source="memory_adapter", meta=entry)
+            except Exception as exc:
+                print(f"[MemoryAdapter]: sqlite write error: {exc}")
+            if self._memory_url:
+                self._forward_to_service(user_input, response, session_id, entry)
+            return
         try:
             with open(self.db_file, "r+") as f:
                 history: list = json.load(f)
@@ -97,6 +127,14 @@ class MemoryAdapter:
 
     def get_last_conversation(self) -> dict | None:
         """ดึงบทสนทนาล่าสุดมาดูบริบท"""
+        if self._sqlite:
+            try:
+                from core.sqlite_store import get_store
+
+                history = get_store().get_document("memory_history")
+                return history[-1] if isinstance(history, list) and history else None
+            except Exception:
+                return None
         try:
             with open(self.db_file) as f:
                 history: list = json.load(f)

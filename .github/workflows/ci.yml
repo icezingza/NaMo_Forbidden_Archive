@@ -216,19 +216,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check Docker Hub login
+        id: hub
+        env:
+          DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
+          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
+        run: |
+          if [ -z "$DOCKER_HUB_USERNAME" ] || [ -z "$DOCKER_HUB_TOKEN" ]; then
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Docker Hub credentials are not configured; skipping this job."
+            exit 0
+          fi
+          if echo "$DOCKER_HUB_TOKEN" | docker login -u "$DOCKER_HUB_USERNAME" --password-stdin >/dev/null 2>&1; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Docker Hub login failed (token expired or invalid); skipping this job."
+          fi
+
       - name: Set up Docker Buildx
-        if: env.DOCKER_HUB_USERNAME != '' && env.DOCKER_HUB_TOKEN != ''
+        if: steps.hub.outputs.ok == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to Docker Hub
-        if: env.DOCKER_HUB_USERNAME != '' && env.DOCKER_HUB_TOKEN != ''
+        if: steps.hub.outputs.ok == 'true'
         uses: docker/login-action@v3
         with:
           username: ${{ env.DOCKER_HUB_USERNAME }}
           password: ${{ env.DOCKER_HUB_TOKEN }}
 
       - name: Build and push main image (with registry cache)
-        if: env.DOCKER_HUB_USERNAME != '' && env.DOCKER_HUB_TOKEN != ''
+        if: steps.hub.outputs.ok == 'true'
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -242,7 +260,7 @@ jobs:
             ${{ env.DOCKER_HUB_USERNAME }}/namo-api:${{ github.sha }}
 
       - name: Build and push memory image (with registry cache)
-        if: env.DOCKER_HUB_USERNAME != '' && env.DOCKER_HUB_TOKEN != ''
+        if: steps.hub.outputs.ok == 'true'
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -256,7 +274,7 @@ jobs:
             ${{ env.DOCKER_HUB_USERNAME }}/namo-memory:${{ github.sha }}
 
       - name: Scan API image for vulnerabilities
-        if: env.DOCKER_HUB_USERNAME != '' && env.DOCKER_HUB_TOKEN != ''
+        if: steps.hub.outputs.ok == 'true'
         uses: docker/scout-action@v1
         with:
           command: cves
@@ -266,7 +284,7 @@ jobs:
         continue-on-error: true
 
       - name: Scan memory image for vulnerabilities
-        if: env.DOCKER_HUB_USERNAME != '' && env.DOCKER_HUB_TOKEN != ''
+        if: steps.hub.outputs.ok == 'true'
         uses: docker/scout-action@v1
         with:
           command: cves
@@ -276,7 +294,7 @@ jobs:
         continue-on-error: true
 
       - name: Run Docker Scout on pushed images
-        if: env.DOCKER_HUB_USERNAME != '' && env.DOCKER_HUB_TOKEN != ''
+        if: steps.hub.outputs.ok == 'true'
         uses: docker/scout-action@v1
         continue-on-error: true
         with:

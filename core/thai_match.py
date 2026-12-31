@@ -100,7 +100,9 @@ def key_in(key: str, text: str) -> bool:
         if len(k) <= 2:
             if not b and not a:
                 return True
-        elif not b or not a:
+        elif not b and not a:
+            # Without a tokenizer, a key glued to other Thai letters (แมว in
+            # แมวน้ำ, น้ำ in แม่น้ำ) is treated as part of a longer word.
             return True
     return False
 

@@ -556,6 +556,36 @@ class Session:
             self.history = list(story.data.get("history", []))
             self.aftercare_mode = bool(story.data.get("aftercare_active", False))
 
+    def _memory_session_id(self):
+        return "story:" + self.story.name if self.story is not None else "slowburn"
+
+    def _long_term_context(self, user_text):
+        """Summary + recalled memories. Lore is already injected separately."""
+        if os.getenv("NAMO_LONG_TERM_MEMORY", "1").strip() == "0":
+            return ""
+        try:
+            root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            if root not in sys.path:
+                sys.path.insert(0, root)
+            from core.long_term_memory import build_context
+
+            return build_context(self._memory_session_id(), user_text)
+        except Exception:
+            return ""
+
+    def _remember(self, user_text, reply):
+        if os.getenv("NAMO_LONG_TERM_MEMORY", "1").strip() == "0":
+            return
+        try:
+            root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            if root not in sys.path:
+                sys.path.insert(0, root)
+            from core.long_term_memory import record_turn
+
+            record_turn(self._memory_session_id(), user_text, reply)
+        except Exception:
+            pass
+
     def build_messages(self, user_text, safe=False):
         ctx = self.cfg["context"]
         ch = self.cfg["character"]
@@ -611,6 +641,9 @@ class Session:
         sys_text = self.system
         if self.story is not None:
             sys_text += "\n\n" + self.story.render()
+        memory_text = self._long_term_context(user_text)
+        if memory_text:
+            sys_text += "\n\n" + memory_text
         lore_text = self.lore.render(entries)
         if lore_text:
             sys_text += "\n\n" + lore_text
@@ -854,6 +887,8 @@ class Session:
             notes.append("reply contains user's pronoun")
         self.history.append({"role": "user", "content": user_text})
         self.history.append({"role": "assistant", "content": text})
+        if not self.aftercare_mode:
+            self._remember(user_text, text)
         if self.story is not None:
             self.story.update(user_text, text, self.history, safe, self.aftercare_mode)
         info = {
@@ -895,6 +930,45 @@ def _check_card_age(data, source):
         raise SystemExit(str(exc))
 
 
+def _sqlite_story_get(name):
+    """Story state from the shared SQLite store, or None."""
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from core.sqlite_store import get_store, migrate_json_files
+
+        migrate_json_files()
+        data = get_store().get_story_state(name)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _sqlite_story_delete(name):
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from core.sqlite_store import get_store
+
+        get_store().delete_story_state(name)
+    except Exception:
+        pass
+
+
+def _sqlite_story_set(name, data):
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from core.sqlite_store import get_store
+
+        get_store().set_story_state(name, data)
+    except Exception:
+        pass
+
+
 class StoryState:
     """Persistent story state for one named story (stories/<name>/state.json).
     A preset (presets/<name>.json) seeds character + story on first use."""
@@ -905,7 +979,11 @@ class StoryState:
         self.path = _p_join(self.dir, "state.json")
         self.data = {}
         self.resumed = False
-        if _p_exists(self.path):
+        stored = _sqlite_story_get(name)
+        if stored is not None:
+            self.data = stored
+            self.resumed = True
+        elif _p_exists(self.path):
             with open(self.path, encoding="utf-8") as f:
                 self.data = json.load(f)
             self.resumed = True
@@ -974,6 +1052,7 @@ class StoryState:
         self.save()
 
     def save(self):
+        _sqlite_story_set(self.name, self.data)
         _p_mkdir(self.dir, exist_ok=True)
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:

@@ -88,7 +88,9 @@ class MemoryManager:
                        MEMORY_FILE_PATH environment variable, or "memory_protocol.json".
         """
         self.file_path = file_path or settings.memory_file_path
-        if not self.file_path or self.file_path == "memory_protocol.json":
+        # Default storage is the shared SQLite store. An explicit path keeps JSON.
+        self._sqlite = not self.file_path or self.file_path == "memory_protocol.json"
+        if self._sqlite:
             from core.data_paths import data_file
 
             self.file_path = str(data_file("memory_protocol.json"))
@@ -104,6 +106,16 @@ class MemoryManager:
         Returns:
             A dictionary containing the loaded memory data.
         """
+        if getattr(self, "_sqlite", False):
+            from core.sqlite_store import get_store, migrate_json_files
+
+            migrate_json_files()
+            data = get_store().get_document("memory_protocol")
+            if isinstance(data, dict):
+                data.setdefault("records", [])
+                data.setdefault("protocol_metadata", {})
+                return data
+            return {"records": [], "protocol_metadata": {}}
         if not os.path.exists(self.file_path):
             logger.info("[MemoryService]: creating new memory file: %s", self.file_path)
             # Added a top-level key to store records
@@ -128,6 +140,11 @@ class MemoryManager:
                     return o.isoformat()
                 return json.JSONEncoder.default(self, o)
 
+        if getattr(self, "_sqlite", False):
+            from core.sqlite_store import get_store
+
+            get_store().set_document("memory_protocol", self.memory)
+            return
         # Atomic write: write to a temporary file then rename
         temp_path = self.file_path + ".tmp"
         try:
