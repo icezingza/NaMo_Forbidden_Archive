@@ -1,6 +1,3 @@
-# เปิด llama-server บน 127.0.0.1:8082 (ถ้ายังไม่เปิด) แล้วเปิดเว็บแชท Slow Burn ที่พอร์ต 8787
-# ตัวโมเดลและ llama.cpp ใช้จากชุด Slow Burn บนคอม (ค่าเริ่มต้น %USERPROFILE%\namo\namo-local-llm)
-# เปลี่ยนที่ได้ด้วยตัวแปร NAMO_LOCAL_KIT หรือระบุ llama-server เองด้วย NAMO_LLAMA_SERVER + NAMO_MODEL_PATH
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -39,11 +36,11 @@ function Find-Python {
       if ($LASTEXITCODE -eq 0) { return $c }
     } catch {}
   }
-  throw 'ไม่พบ Python 3.10 ขึ้นไป'
+  throw 'Python 3.10 or later was not found.'
 }
 
 if (-not (Test-Health 'http://127.0.0.1:8082/health')) {
-  Write-Host 'กำลังเปิดเซิร์ฟเวอร์โมเดล...'
+  Write-Host 'Starting model server...'
   $kitStart = Join-Path $Kit 'start_server.bat'
   if (Test-Path -LiteralPath $kitStart) {
     $env:NAMO_NO_PAUSE = '1'
@@ -54,7 +51,7 @@ if (-not (Test-Health 'http://127.0.0.1:8082/health')) {
     if ((Split-Path -Leaf $env:NAMO_MODEL_PATH) -match 'qwen3') { $a += @('--chat-template-file', ('"' + $tpl + '"')) }
     $p = Start-Process -FilePath $env:NAMO_LLAMA_SERVER -ArgumentList $a -WindowStyle Minimized -PassThru
   } else {
-    throw "ไม่พบชุดโมเดลที่ $Kit และไม่ได้ตั้ง NAMO_LLAMA_SERVER กับ NAMO_MODEL_PATH"
+    throw "Model kit not found at $Kit, and NAMO_LLAMA_SERVER / NAMO_MODEL_PATH are not set."
   }
   [IO.File]::WriteAllText((Join-Path $State 'llama.pid'), [string]$p.Id)
   $ok = $false
@@ -62,9 +59,9 @@ if (-not (Test-Health 'http://127.0.0.1:8082/health')) {
     Start-Sleep -Seconds 1
     if (Test-Health 'http://127.0.0.1:8082/health') { $ok = $true; break }
   }
-  if (-not $ok) { throw 'เซิร์ฟเวอร์โมเดลไม่พร้อมภายใน 180 วินาที' }
+  if (-not $ok) { throw 'Model server was not ready within 180 seconds.' }
 } else {
-  Write-Host 'เซิร์ฟเวอร์โมเดลเปิดอยู่แล้วที่ 127.0.0.1:8082'
+  Write-Host 'Model server already running at 127.0.0.1:8082.'
 }
 
 if (-not (Test-Web)) {
@@ -83,10 +80,10 @@ if (-not (Test-Web)) {
   if (-not $ok) {
     Get-Content (Join-Path $State 'web.err.log') -ErrorAction SilentlyContinue
     Get-Content (Join-Path $State 'web.out.log') -ErrorAction SilentlyContinue
-    throw 'เปิดเว็บแชทไม่สำเร็จ'
+    throw 'Web chat did not start.'
   }
 } else {
-  Write-Host 'เว็บแชทเปิดอยู่แล้ว'
+  Write-Host 'Web chat already running.'
 }
 
 Start-Sleep -Milliseconds 400

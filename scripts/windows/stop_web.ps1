@@ -1,4 +1,3 @@
-# หยุดเว็บแชท Slow Burn และเซิร์ฟเวอร์โมเดลที่ scripts\windows\start_web.ps1 เป็นผู้เปิด
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -23,4 +22,4 @@ Get-CimInstance Win32_Process | Where-Object {
   $_.CommandLine -and ($_.CommandLine -like '*local\slowburn\web_app.py*' -or $_.CommandLine -like '*local/slowburn/web_app.py*')
 } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
-Write-Host 'หยุดเว็บแชทแล้ว (เซิร์ฟเวอร์โมเดลที่เปิดไว้ก่อนหน้าโดยไม่ได้เปิดผ่านสคริปต์นี้ จะไม่ถูกปิด)'
+Write-Host 'Stopped web chat. A model server that was already running before this script started is left running.'
