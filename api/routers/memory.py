@@ -25,3 +25,20 @@ async def ping_idle():
         "idle_trigger": True,
         "message": "พี่ไอซ์คะ... โมคิดถึงจังเลย วันนี้ไม่ได้คุยกันตั้งหลายชั่วโมงแล้วนะคะ 💕",
     }
+
+
+@router.get("/v1/sessions/{session_id}/export")
+async def export_session(session_id: str):
+    """Export one session (memories, summary, turn count) as JSON."""
+    from core.sqlite_store import get_store
+
+    return get_store().export_session(session_id)
+
+
+@router.delete("/v1/sessions/{session_id}")
+async def delete_session(session_id: str):
+    """Delete one session's memories and summary."""
+    from core.sqlite_store import get_store
+
+    result = get_store().delete_session(session_id)
+    return {"status": "deleted", "session_id": session_id, **result}

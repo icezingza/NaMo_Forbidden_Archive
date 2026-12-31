@@ -7,13 +7,8 @@ on:
         description: 'Target platforms (comma-separated)'
         required: false
         default: 'linux/amd64,linux/arm64'
-  push:
-    branches: [main]
-    paths:
-      - 'Dockerfile'
-      - 'Dockerfile.memory'
-      - 'requirements.txt'
-      - 'requirements-emotion.txt'
+  # push trigger removed: the Docker Hub token is expired, so pushes that touched
+  # the Docker files failed at login. Run manually after renewing the token.
 
 jobs:
   multi-platform-build:

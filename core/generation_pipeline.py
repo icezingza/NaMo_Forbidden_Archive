@@ -13,10 +13,41 @@ The character-card age check (21+) runs at startup and whenever a card is loaded
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from core.stream_filter import ThinkTagFilter, clean_text
+
+
+def memory_enabled() -> bool:
+    return os.getenv("NAMO_LONG_TERM_MEMORY", "1").strip() != "0"
+
+
+def with_memory_context(text: str, session_id: str) -> str:
+    """Prefix the token-budgeted long-term memory context to the engine input."""
+    if not memory_enabled():
+        return text
+    try:
+        from core.long_term_memory import build_context
+
+        context = build_context(session_id, text)
+    except Exception:
+        return text
+    if not context:
+        return text
+    return "[ความจำระยะยาว]\n" + context + "\n\n[ข้อความของผู้ใช้]\n" + text
+
+
+def remember_turn(text: str, session_id: str, reply: str) -> None:
+    if not memory_enabled() or not reply:
+        return
+    try:
+        from core.long_term_memory import record_turn
+
+        record_turn(session_id, text, reply)
+    except Exception:
+        pass
 
 
 def _gate(text: str, session_id: str) -> dict[str, Any] | None:
@@ -35,12 +66,13 @@ async def generate(
     if gated is not None:
         return gated, "aftercare"
     engine = resolve_engine()
-    result = engine.process_input(text, session_id=session_id)
+    result = engine.process_input(with_memory_context(text, session_id), session_id=session_id)
     if asyncio.iscoroutine(result):
         result = await result
     if isinstance(result.get("text"), str):
         result = dict(result)
         result["text"] = clean_text(result["text"])
+        remember_turn(text, session_id, result["text"])
     return result, engine.__class__.__name__
 
 
@@ -71,21 +103,26 @@ async def stream(
 
     async def chunks() -> AsyncIterator[str]:
         flt = ThinkTagFilter()
+        engine_text = with_memory_context(text, session_id)
+        collected: list[str] = []
         if hasattr(engine, "stream_input"):
-            source = engine.stream_input(text, session_id=session_id)
+            source = engine.stream_input(engine_text, session_id=session_id)
             if asyncio.iscoroutine(source):
                 source = await source
         else:
-            result = engine.process_input(text, session_id=session_id)
+            result = engine.process_input(engine_text, session_id=session_id)
             if asyncio.iscoroutine(result):
                 result = await result
             source = iter([result["text"]])
         async for chunk in _iterate(source):
             piece = flt.feed(chunk if isinstance(chunk, str) else str(chunk))
             if piece:
+                collected.append(piece)
                 yield piece
         tail = flt.flush()
         if tail:
+            collected.append(tail)
             yield tail
+        remember_turn(text, session_id, "".join(collected))
 
     return chunks(), engine.__class__.__name__, engine

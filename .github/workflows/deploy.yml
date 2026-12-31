@@ -20,6 +20,20 @@ jobs:
         with:
           credentials_json: ${{ env.GCP_SA_KEY }}
 
+      - name: Require an API key before deploying
+        if: env.GCP_SA_KEY != ''
+        env:
+          NAMO_API_KEYS: ${{ secrets.NAMO_API_KEYS }}
+          NAMO_API_KEY: ${{ secrets.NAMO_API_KEY }}
+        run: |
+          # Cloud Run binds 0.0.0.0, and the API refuses to start without a key
+          # unless it is bound to loopback. Fail loudly instead of deploying a
+          # service that cannot pass its health check.
+          if [ -z "$NAMO_API_KEYS" ] && [ -z "$NAMO_API_KEY" ]; then
+            echo "::error::NAMO_API_KEYS (or NAMO_API_KEY) is not configured; refusing to deploy a service that would refuse to start."
+            exit 1
+          fi
+
       - name: Deploy to Cloud Run
         if: env.GCP_SA_KEY != ''
         uses: google-github-actions/deploy-cloudrun@v2
@@ -28,6 +42,8 @@ jobs:
           region: asia-southeast1
           source: .
           env_vars: |-
+            NAMO_API_KEYS=${{ secrets.NAMO_API_KEYS }}
+            NAMO_API_KEY=${{ secrets.NAMO_API_KEY }}
             OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }}
             TELEGRAM_TOKEN=${{ secrets.TELEGRAM_TOKEN }}
             ELEVENLABS_API_KEY=${{ secrets.ELEVENLABS_API_KEY }}

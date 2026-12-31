@@ -1,14 +1,9 @@
 name: Build & Push Multi-Platform Image
 
+# Manual only: the Docker Hub token used here is expired, so running on every
+# push to main failed at login. Re-enable push once the token is renewed.
 on:
-  push:
-    branches:
-      - main
-      - production
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.gitignore'
+  workflow_dispatch:
 
 jobs:
   build-push:

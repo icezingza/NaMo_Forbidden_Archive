@@ -127,16 +127,19 @@ class App:
         cfg = self._load_base_cfg()
         story_dir = HERE / "stories" / name
         state = story_dir / "state.json"
-        if fresh and state.exists():
+        if fresh:
             # Start this story over, keeping the previous save beside it.
-            stamp = time.strftime("%Y%m%d_%H%M%S")
-            backup = story_dir / f"state.before-reset-{stamp}.json"
-            state.replace(backup)
+            if state.exists():
+                stamp = time.strftime("%Y%m%d_%H%M%S")
+                backup = story_dir / f"state.before-reset-{stamp}.json"
+                state.replace(backup)
+            chat._sqlite_story_delete(name)
         use_preset = preset
         if (
             use_preset is None
             and (HERE / "presets" / f"{name}.json").is_file()
             and not state.exists()
+            and chat._sqlite_story_get(name) is None
         ):
             use_preset = name
         story = chat.StoryState(name, preset=use_preset)

@@ -243,10 +243,17 @@ services:
     networks:
       - namo-network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:7474"]
-      interval: 15s
+      # The neo4j image has no curl, so the old curl probe always failed and
+      # compose reported the container unhealthy. Probe the HTTP port instead.
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c ': > /dev/tcp/127.0.0.1/7474' || wget -q --spider http://localhost:7474",
+        ]
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 12
+      start_period: 60s
 
 # === Volumes ===
 volumes:

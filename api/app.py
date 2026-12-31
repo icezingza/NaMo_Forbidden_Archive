@@ -45,6 +45,14 @@ async def lifespan(_app: FastAPI):
     mode = check_startup("namo-api", configured_api_keys())
     logger.info("[Auth]: startup mode %s", mode)
     checked = check_known_cards()
+    try:
+        from core.sqlite_store import get_store, migrate_json_files
+
+        counts = migrate_json_files()
+        removed = get_store().apply_retention()
+        logger.info("[SQLite]: migration %s, retention removed %d", counts, removed)
+    except Exception as exc:
+        logger.warning("[SQLite]: migration skipped: %s", type(exc).__name__)
     logger.info("[AgeCheck]: %d character cards checked (minimum age 21)", len(checked))
     task = asyncio.create_task(_session_cleanup_loop())
     await deps._control_room.scheduler.start()
