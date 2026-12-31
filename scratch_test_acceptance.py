@@ -11,6 +11,7 @@ os.environ["NAMO_ROLEPLAY_MAX_MATCHES"] = "2"
 
 from core.namo_omega_engine import NaMoOmegaEngine
 
+
 def run_acceptance_tests():
     print("--- 🚀 Starting Acceptance Tests for FullPort v2 ---")
     

@@ -34,13 +34,21 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Lint with ruff
+        id: ruff
+        continue-on-error: true
         run: ruff check .
 
       - name: Format check with black
+        id: black
+        continue-on-error: true
         run: black --check .
 
       - name: Run pytest
         run: pytest --cov=. --cov-report=xml
+
+      - name: Fail if lint or format failed
+        if: steps.ruff.outcome == 'failure' || steps.black.outcome == 'failure'
+        run: exit 1
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4
@@ -76,7 +84,7 @@ jobs:
 
       - name: Start services
         run: |
-          docker compose up -d --wait api memory
+          NAMO_API_KEYS=ci-dummy-key MEMORY_API_KEY=ci-dummy-key docker compose up -d --wait api memory
 
       - name: Check API health
         run: |
@@ -88,7 +96,7 @@ jobs:
       - name: Check memory service health
         run: |
           for i in {1..30}; do
-            curl -f http://localhost:8081/health && break
+            curl -f http://localhost:8091/health && break
             sleep 1
           done || exit 1
 
@@ -114,7 +122,7 @@ jobs:
           - service: memory
             dockerfile: Dockerfile.memory
             import_target: memory_service
-            port: 8081
+            port: 8091
             health_path: /health
     steps:
       - uses: actions/checkout@v4
@@ -142,7 +150,7 @@ jobs:
 
       - name: Test container health endpoint
         run: |
-          docker run -d --name namo-${{ matrix.service }}-health-test -p ${{ matrix.port }}:${{ matrix.port }} namo-${{ matrix.service }}:test &
+          docker run -d -e NAMO_API_KEYS=ci-dummy-key -e MEMORY_API_KEY=ci-dummy-key --name namo-${{ matrix.service }}-health-test -p ${{ matrix.port }}:${{ matrix.port }} namo-${{ matrix.service }}:test &
           sleep 5
           for i in {1..10}; do
             if curl -f http://localhost:${{ matrix.port }}${{ matrix.health_path }} 2>/dev/null; then

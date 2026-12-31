@@ -16,10 +16,10 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import re
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 def _p_join(*parts):
@@ -95,7 +95,7 @@ class Lorebook:
     files_dir: str = DEFAULT_FILES_DIR
 
     @classmethod
-    def load(cls, files_dir: str = DEFAULT_FILES_DIR) -> "Lorebook":
+    def load(cls, files_dir: str = DEFAULT_FILES_DIR) -> Lorebook:
         lb = cls(files_dir=files_dir)
         json_names = set(Path(x).name for x in _p_glob(files_dir, ".json"))
         if _REVISED_DIR and _p_resolve(files_dir) == _p_resolve(DEFAULT_FILES_DIR):
@@ -278,7 +278,9 @@ class Lorebook:
         for e in always:
             t = estimate_tokens(e.content) + 8
             if used + t <= budget_tokens:
-                chosen.append(e); used += t; seen.add(_norm(e.content))
+                chosen.append(e)
+                used += t
+                seen.add(_norm(e.content))
                 debug.append((e.source, e.name, "always-on"))
         for s, e in scored:
             if len([c for c in chosen if not c.constant]) >= max_entries:
@@ -289,7 +291,9 @@ class Lorebook:
             t = estimate_tokens(e.content) + 8
             if used + t > budget_tokens:
                 continue
-            chosen.append(e); used += t; seen.add(key)
+            chosen.append(e)
+            used += t
+            seen.add(key)
             debug.append((e.source, e.name, round(s, 2)))
         return chosen, used, debug
 

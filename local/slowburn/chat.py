@@ -28,7 +28,14 @@ BASE = Path(__file__).resolve().parent
 HERE = str(BASE)
 sys.path.insert(0, HERE)
 import aftercare
-from lorebook import Lorebook, estimate_tokens, parse_starters, set_revised_dir, DEFAULT_REVISED_DIR, DEFAULT_FILES_DIR  # noqa: E402
+from lorebook import (  # noqa: E402
+    DEFAULT_FILES_DIR,
+    DEFAULT_REVISED_DIR,
+    Lorebook,
+    estimate_tokens,
+    parse_starters,
+    set_revised_dir,
+)
 
 
 def _p_join(*parts):
@@ -594,11 +601,11 @@ class Session:
             msgs2 = [dict(m) for m in msgs]
             msgs2[0]["content"] += "\n\nสำคัญ: ตอบเป็นภาษาไทยเท่านั้น ห้ามมีอักษรจีนแม้แต่ตัวเดียว"
             try:
-                raw2, e2, u2, t2 = self.complete(msgs2, temperature=max(0.5, self.cfg["sampling"]["temperature"] - 0.15))
+                raw2, e2, _u2, t2 = self.complete(msgs2, temperature=max(0.5, self.cfg["sampling"]["temperature"] - 0.15))
             except OSError:
                 if not self.aftercare_mode:
                     raise
-                raw2, e2, u2, t2 = "", 0.0, {}, {}
+                raw2, e2, _u2, t2 = "", 0.0, {}, {}
             elapsed += e2
             text2, n2, truncated2 = self.process(raw2)
             notes += n2
@@ -663,6 +670,22 @@ STAGE_NAMES = {
 }
 
 
+
+def _check_card_age(data, source):
+    """Refuse a preset or saved story whose character card states an age under 21."""
+    try:
+        from core.character_age import CharacterAgeError, check_card_data
+    except ImportError:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from core.character_age import CharacterAgeError, check_card_data
+    try:
+        check_card_data(data, str(source))
+    except CharacterAgeError as exc:
+        raise SystemExit(str(exc))
+
+
 class StoryState:
     """Persistent story state for one named story (stories/<name>/state.json).
     A preset (presets/<name>.json) seeds character + story on first use."""
@@ -687,8 +710,11 @@ class StoryState:
             self.data["character"] = pr.get("character", {})
             self.data["preset"] = pr.get("preset", preset)
             self.data["history"] = []
+            _check_card_age(pr, ppath)
         else:
             self.data = {"stage": 1, "turn_count": 0, "history": [], "summary": ""}
+        if self.resumed:
+            _check_card_age(self.data, self.path)
         self.data.setdefault("history", [])
         self.data.setdefault("stage", 1)
         self.data.setdefault("turn_count", 0)
@@ -786,8 +812,6 @@ def stats_line(info):
 
 
 def main():
-    if sys.version_info < (3, 10):
-        raise SystemExit("ต้องใช้ Python 3.10 ขึ้นไป")
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8")
@@ -845,14 +869,14 @@ def main():
         return reply
 
     if args.script:
-        lines = [l.strip() for l in open(args.script, encoding="utf-8") if l.strip() and not l.startswith("#")]
+        lines = [ln.strip() for ln in open(args.script, encoding="utf-8") if ln.strip() and not ln.startswith("#")]
         if args.starter:
             st = [s for s in starters if s[0] == args.starter]
             if st:
                 lines.insert(0, st[0][2])
-        for l in lines:
-            print("\nผู้ใช้: " + l, flush=True)
-            run_turn(l)
+        for ln in lines:
+            print("\nผู้ใช้: " + ln, flush=True)
+            run_turn(ln)
         print("บันทึก:", save_transcript(sess, args.save))
         return
 

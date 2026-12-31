@@ -9,7 +9,9 @@ import numpy as np
 from dotenv import load_dotenv
 from openai import OpenAI
 
-ZIP_PATH = "learning_set/set.zip"
+from core.data_paths import learning_set_dir
+
+ZIP_PATH = str(learning_set_dir() / "set.zip")
 VECTOR_DIR = "vector_db"
 os.makedirs(VECTOR_DIR, exist_ok=True)
 DB_PATH = os.path.join(VECTOR_DIR, "knowledge.index")

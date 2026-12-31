@@ -245,3 +245,16 @@ transcripts/
 *firebase*.json
 *serviceAccount*.json
 *service-account*.json
+
+# Private runtime data moved out of git (see docs/DATA_MIGRATION_TH.md)
+/data/
+/backups/
+/learning_set/*
+!/learning_set/README.md
+/chat_memory.json
+/chat_profile.json
+/memory_history.json
+/memory_protocol.json
+/namo_state.json
+/loadbord.json
+.secrets.baseline

@@ -41,8 +41,8 @@ logger = _setup_logging()
 # แต่เพื่อการทดสอบ เราจะตั้งค่า Placeholder หากยังไม่มี
 load_dotenv()
 logger.info("[app.py] Setting up Environment (Mocking API endpoints if not set)...")
-os.environ.setdefault("MEMORY_API_URL", "http://localhost:8081/store")
-os.environ.setdefault("EMOTION_API_URL", "http://localhost:8082/analyze")
+os.environ.setdefault("MEMORY_API_URL", "http://localhost:8091/store")
+os.environ.setdefault("EMOTION_API_URL", "http://localhost:8092/analyze")
 os.environ.setdefault("MEMORY_API_KEY", "test_key_placeholder")
 os.environ.setdefault("EMOTION_API_KEY", "test_key_placeholder")
 

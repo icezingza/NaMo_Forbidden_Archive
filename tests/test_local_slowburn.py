@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 
 import chat  # noqa: E402
 import web_app  # noqa: E402
+
 import termux_app  # noqa: E402
 from core import thai_match  # noqa: E402
 

@@ -25,8 +25,16 @@ class BackupManager:
         backup_dir: Path | None = None,
         max_backups: int = 10,
     ) -> None:
+        self._uses_data_dir = base_dir is None
         self.base_dir = base_dir or Path(".")
-        self.backup_dir = backup_dir or (self.base_dir / "backups")
+        if backup_dir is None:
+            if base_dir is None:
+                from core.data_paths import backup_dir as _default_backup_dir
+
+                backup_dir = _default_backup_dir()
+            else:
+                backup_dir = self.base_dir / "backups"
+        self.backup_dir = backup_dir
         self.max_backups = max_backups
         self.backup_dir.mkdir(parents=True, exist_ok=True)
 
@@ -39,15 +47,31 @@ class BackupManager:
         archive_name = f"namo_backup_{timestamp}.zip"
         archive_path = self.backup_dir / archive_name
 
-        targets = [
-            self.base_dir / "vector_db",
-            self.base_dir / "memory_history.json",
-            self.base_dir / "memory_protocol.json",
-            self.base_dir / "namo_state.json",
-            self.base_dir / "chat_profile.json",
-            self.base_dir / "Rinlada_Memory.json",
-            self.base_dir / "system.yaml",
-        ]
+        if self._uses_data_dir:
+            from core.data_paths import data_file
+
+            data_targets = [
+                data_file(n)
+                for n in (
+                    "memory_history.json",
+                    "memory_protocol.json",
+                    "namo_state.json",
+                    "chat_profile.json",
+                    "Rinlada_Memory.json",
+                )
+            ]
+        else:
+            data_targets = [
+                self.base_dir / n
+                for n in (
+                    "memory_history.json",
+                    "memory_protocol.json",
+                    "namo_state.json",
+                    "chat_profile.json",
+                    "Rinlada_Memory.json",
+                )
+            ]
+        targets = [self.base_dir / "vector_db", *data_targets, self.base_dir / "system.yaml"]
 
         included_files = []
         start_time = time.time()

@@ -20,9 +20,13 @@ class ForbiddenDialogueLibrary:
     def __init__(
         self,
         core_file: str | Path = "NaMo_Advanced_Archive_Core_v2.0.json",
-        learning_dir: str | Path = "learning_set",
+        learning_dir: str | Path | None = None,
     ):  # noqa: E501
         self.core_file = Path(core_file)
+        if learning_dir is None:
+            from core.data_paths import learning_set_dir
+
+            learning_dir = learning_set_dir()
         self.learning_dir = Path(learning_dir)
         self.dialogues: dict[str, list[str]] = {
             "high_dominance": [],

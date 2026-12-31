@@ -15,7 +15,9 @@ from core.base_persona import BasePersonaEngine
 # ⚙️ SYSTEM CONFIGURATION
 # ==============================================================================
 BASE_DIR = Path(__file__).resolve().parent
-STATE_PATH = BASE_DIR / "Rinlada_Memory.json"
+from core.data_paths import data_file  # noqa: E402
+
+STATE_PATH = data_file("Rinlada_Memory.json")
 LOG_PATH = Path(__file__).resolve().parent / "rinlada_core.log"
 
 # Suppress TensorFlow warnings

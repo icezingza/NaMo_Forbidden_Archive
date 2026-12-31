@@ -12,7 +12,6 @@ import json
 import os
 import re
 import secrets
-import socket
 import subprocess
 import sys
 import threading
@@ -26,7 +25,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import chat  # noqa: E402
-from lorebook import Lorebook, parse_starters, set_revised_dir, DEFAULT_REVISED_DIR  # noqa: E402
+from lorebook import DEFAULT_REVISED_DIR, Lorebook, parse_starters, set_revised_dir  # noqa: E402
 
 PORT_DEFAULT = 8787
 TOKEN_FILE = HERE / "web_token.txt"
@@ -221,7 +220,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         msg = fmt % args
         msg = re.sub(r"([?&]t=)[^&\s]+", r"\1***", msg)
-        sys.stderr.write("%s - %s\n" % (self.address_string(), msg))
+        sys.stderr.write(f"{self.address_string()} - {msg}\n")
 
     def _host_ok(self):
         host = (self.headers.get("Host") or "").split(":")[0].strip().lower().rstrip(".")

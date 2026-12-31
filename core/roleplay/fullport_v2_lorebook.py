@@ -9,7 +9,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[1] / "lorebooks"
 DEFAULT_FILES = (
@@ -199,5 +199,6 @@ class FullPortV2Lorebook:
     def status(self) -> dict[str, Any]:
         by_category: dict[str,int]={}
         for e in self.entries:
-            cat=str(e.get("category","unknown")); by_category[cat]=by_category.get(cat,0)+1
+            cat = str(e.get("category", "unknown"))
+            by_category[cat] = by_category.get(cat, 0) + 1
         return {"mode":self.mode,"entries":len(self.entries),"categories":by_category,"data_dir":str(self.data_dir)}

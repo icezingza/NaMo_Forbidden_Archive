@@ -19,7 +19,11 @@ class MemoryAdapter:
     Integrates local JSON storage with optional remote memory service.
     """
 
-    def __init__(self, db_file: str = "memory_history.json") -> None:
+    def __init__(self, db_file: str | None = None) -> None:
+        if db_file is None:
+            from core.data_paths import data_file
+
+            db_file = str(data_file("memory_history.json"))
         self.db_file = db_file
         self._memory_url: str | None = settings.memory_api_url
         self._memory_key: str | None = settings.memory_api_key
